@@ -1,4 +1,2 @@
-Added support for Fable 5.2
-On plans without a 5-hour limit (Ultra), the chat stat line shows the weekly limit instead of disappearing
-Models the tracker doesn't know yet are recognized from the model picker, so their cost and cache timer stay right
-Tooltips show above the settings window again
+The tracker now comes in all 48 languages claude.ai offers: 38 new ones, including Chinese (Simplified and Traditional), Russian, Polish, Dutch, Turkish, Ukrainian, Vietnamese, Thai, Arabic and Hebrew. It follows your claude.ai language automatically, or pick one in the settings.
+The new translations are machine-made: if something reads wrong in your language, please open an issue on GitHub.
