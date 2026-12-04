@@ -1,2 +1,3 @@
-The tracker now comes in all 48 languages claude.ai offers: 38 new ones, including Chinese (Simplified and Traditional), Russian, Polish, Dutch, Turkish, Ukrainian, Vietnamese, Thai, Arabic and Hebrew. It follows your claude.ai language automatically, or pick one in the settings.
-The new translations are machine-made: if something reads wrong in your language, please open an issue on GitHub.
+Free plan: the session limit shows again next to the weekly one
+Buttons, labels and text in the tracker's settings and popups match claude.ai's new layout again
+The free-plan notice and the desktop footer have their colors back

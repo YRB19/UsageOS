@@ -13,8 +13,8 @@ function getActiveOrgId() {
 	return null;
 }
 
-// The conversation in the URL (/chat/<uuid>), or null. Deliberately excludes incognito chats, which
-// have no /chat/ URL; see getIncognitoConversationId().
+// The conversation in the URL (/chat/<uuid>), or null. Incognito chats used to have no /chat/ URL;
+// callers that care go through getIncognitoConversationId().
 function getConversationId() {
 	return location.pathname.match(/\/chat\/([^/?]+)/)?.[1] ?? null;
 }
@@ -23,12 +23,13 @@ function isIncognito() {
 	return new URLSearchParams(location.search).has('incognito');
 }
 
-// An incognito chat's temporary conversation, which claude.ai keeps in sessionStorage. Null outside
-// incognito, or before the first message creates it.
+// An incognito chat's temporary conversation. Null outside incognito, or before the first message
+// creates it. The current layout (2026-12) puts it in the URL, as /chat/<uuid>?incognito; older
+// builds kept it only in sessionStorage.
 function getIncognitoConversationId() {
 	if (!isIncognito()) return null;
 	try {
-		return JSON.parse(sessionStorage.getItem('incognito_temporary_conversation_uuid'))?.uuid ?? null;
+		return getConversationId() ?? JSON.parse(sessionStorage.getItem('incognito_temporary_conversation_uuid'))?.uuid ?? null;
 	} catch (e) {
 		return null;
 	}
