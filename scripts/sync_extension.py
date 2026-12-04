@@ -189,8 +189,8 @@ def main():
         sys.exit(0 if check_tree(EXT, OVL) else 1)
     tag = a.to or latest_tag()
     cur = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else None
-    if cur == tag:
-        print(f"already built from {tag}; use --to to force another tag"); return
+    if cur == tag and not a.to:
+        print(f"already built from {tag}; use --to {tag} to rebuild with overlay changes"); return
     print(f"current: {cur or 'unknown'}   target: {tag}")
     build(tag, a.upstream_dir)
 
