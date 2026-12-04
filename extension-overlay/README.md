@@ -6,7 +6,7 @@ things below. Don't edit files in `extension/` by hand - the next sync will over
 | What | Where | How it reaches `extension/` |
 |---|---|---|
 | Fork-owned files (server sync, options, dashboard, popup, notes widget, `forkHooks.js`) | `extension-overlay/files/` | copied over upstream verbatim |
-| Edits inside upstream files (3 one-liners) | `extension-overlay/hooks.json` | inserted next to an anchor; must match exactly once |
+| Edits inside upstream files (sync wiring, notes, and removal of upstream footer links and promotions) | `extension-overlay/hooks.json` | inserted/replaced at an anchor; must match exactly once |
 | Branding, permissions, content-script list | `extension-overlay/manifest-overlay.json` | applied to every `manifest_*.json` |
 | Notes widget styling | `extension-overlay/fork-styles.css` | appended to `tracker-styles.css` |
 
@@ -19,6 +19,15 @@ runs `scripts/check_extension.py`, and only then replaces `extension/` (the prev
 `extension.prev/`). Then: `chrome://extensions` -> reload the card -> reload claude.ai tabs.
 The GitHub Action in `.github/workflows/sync-upstream.yml` does the same weekly and opens a PR.
 (An unpacked extension can't update itself - merge the PR, `git pull`, click reload.)
+
+To apply overlay changes without changing the upstream version, pass the current tag explicitly:
+`python3 scripts/sync_extension.py --to $(cat extension-overlay/upstream-version.txt)`.
+
+UsageOS removes all four upstream sidebar footer links (desktop, QoL, bug report, and Ko-fi), their
+settings toggles, card cross-promotions, and donation milestone prompts. Version notification cards
+keep their update information but have their Ko-fi button removed. The fork-owned popup also omits
+the Donate button, and the extension's context menu omits Donate. These choices are reapplied on every
+upstream rebuild.
 
 ## When a sync fails
 It fails *before* touching `extension/`, naming the cause:

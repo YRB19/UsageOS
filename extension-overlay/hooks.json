@@ -19,11 +19,53 @@
       "text": "\tawait forkSyncUsage(api, orgId, usageData);"
     },
     {
+      "id": "bg-no-donate-menu",
+      "file": "background.js",
+      "op": "replace",
+      "anchors": ["\t\tbrowser.contextMenus.create({\n\t\t\tid: 'openDonatePage',\n\t\t\ttitle: 'Donate',\n\t\t\tcontexts: ['action']\n\t\t});"],
+      "text": "\t\t// UsageOS does not add a donation context-menu item."
+    },
+    {
+      "id": "bg-no-donate-handler",
+      "file": "background.js",
+      "op": "replace",
+      "anchors": [" else if (info.menuItemId === 'openDonatePage') {\n\t\t\tbrowser.tabs.create({\n\t\t\t\turl: \"https://ko-fi.com/lugia19\"\n\t\t\t});\n\t\t\t// Unlocks the settings toggle for the sidebar's donate link (DONATE_CLICKED_KEY in content_utils.js).\n\t\t\tsetStorageValue('donateClicked', true);\n\t\t}"],
+      "text": ""
+    },
+    {
       "id": "ui-notes",
       "file": "content-components/usage_ui.js",
       "op": "insert_before",
       "anchors": ["\t\t// Add footers\n"],
       "text": "\t\tif (window.UsageOSNotes) content.appendChild(window.UsageOSNotes.create());"
+    },
+    {
+      "id": "ui-no-footer-links",
+      "file": "content-components/usage_ui.js",
+      "op": "insert_before",
+      "anchors": ["\t\tcontainer.appendChild(header);\n"],
+      "text": "\t\tcontent.querySelectorAll('.ut-sidebar-footer, .ut-desktop-footer').forEach(footer => footer.remove());"
+    },
+    {
+      "id": "ui-no-footer-toggles",
+      "file": "content-components/notification_card.js",
+      "op": "insert_before",
+      "anchors": ["\tlinkToggles.forEach(([key, labelKey], i) => {\n"],
+      "text": "\tlinkToggles.length = 0;"
+    },
+    {
+      "id": "ui-no-card-promotions",
+      "file": "content-components/notification_card.js",
+      "op": "replace",
+      "anchors": ["\t\t\tdecorate: (card, kind) => {\n\t\t\t\tcard.element.querySelectorAll('a[href*=\"ko-fi.com\"]').forEach(trackDonateClick);\n\t\t\t\tif (kind !== 'version') return;\n\t\t\t\taddQoLButton(card);\n\t\t\t\taddDesktopFooter(card);\n\t\t\t},"],
+      "text": "\t\t\tdecorate: (card) => card.element.querySelectorAll('a[href*=\"ko-fi.com\"]').forEach(link => link.remove()),"
+    },
+    {
+      "id": "ui-no-donation-prompts",
+      "file": "content-components/notification_card.js",
+      "op": "replace",
+      "anchors": ["\t\tawait checkForDonationMilestone();"],
+      "text": "\t\t// Donation milestone prompts are disabled in UsageOS."
     }
   ],
   "append_files": {
