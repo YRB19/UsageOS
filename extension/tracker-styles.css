@@ -50,14 +50,6 @@
 	width: 100%;
 }
 
-/* Track colour: our own rule, not a claude.ai utility class (bg-bg-500 vanished when claude.ai
-   moved to its --cds-* tokens, leaving the sidebar tracks transparent). --cds-alpha-2 is the
-   palette's contrast end at 10%, so it shows on any surface in either theme; the fallback covers
-   pages without those tokens. :where() leaves the popup's own rule free to override it. */
-:where(.ut-progress-track) {
-	background-color: var(--cds-alpha-2, color-mix(in srgb, currentColor 15%, transparent));
-}
-
 .ut-progress-bar {
 	width: 0%;
 	height: 100%;
@@ -156,7 +148,7 @@
 }
 
 .ut-usage-toggle:hover h3 {
-	color: var(--cds-text-secondary, hsl(var(--text-300)));
+	color: hsl(var(--text-300));
 }
 
 .ut-collapse-chevron {
@@ -182,7 +174,7 @@
 /* Stand-in for the limit bars when claude.ai reports no limits (free plan). */
 .ut-usage-notice {
     font-size: 0.75rem;
-    color: var(--cds-text-secondary, hsl(var(--text-400)));
+    color: var(--text-400);
     line-height: 1.4;
     padding: 2px 0 6px 0;
 }
@@ -194,24 +186,14 @@
 
 .ut-desktop-footer {
     font-size: 0.75rem;
-    color: var(--cds-text-secondary, hsl(var(--text-400)));
-    border-top: 1px solid var(--cds-alpha-1, hsl(var(--border-400)));
+    color: var(--text-400);
+    border-top: 1px solid var(--border-400);
     text-align: center;
 }
 
 .ut-desktop-footer.ut-sidebar-footer {
     text-align: left;
     /*padding: 0 0.5rem 0.5rem 0.5rem;*/
-}
-/* The issue #190 layout's title line hangs below the header row (see getHashedHeaderTitleAreaAnchor).
-   Web: stretch the header's frosted backdrop, divider included, down over it. */
-header[data-testid="chat-header"]:has(> .ut-title-band)::before {
-    bottom: calc(-1 * var(--ut-title-band-extend, 0px));
-}
-
-/* Desktop: the divider is the page area's own ::before, drawn above everything. Move it below. */
-:root:has(.dframe-chrome-bar [data-testid="chat-header"] > .ut-title-band) .dframe-content-inner::before {
-    translate: 0 var(--ut-title-band-extend, 0px);
 }
 
 /* ---- UsageOS fork additions (appended to tracker-styles.css by sync_extension.py) ---- */

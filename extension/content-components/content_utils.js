@@ -199,17 +199,7 @@ async function getCurrentModel(maxWait = 3000) {
 // A missing key means visible, so an empty object is the default "show everything".
 const SIDEBAR_DISPLAY_KEY = 'sidebarDisplay';
 // The non-limit keys, so the bar logic and the settings card can tell the two apart.
-const SIDEBAR_LINK_KEYS = ['desktopLink', 'qolLink', 'bugLink', 'donateLink'];
-
-// Set the first time the user clicks any ko-fi link (the sidebar one or a card's button). Only then
-// does the settings modal offer to hide the sidebar's donate link.
-const DONATE_CLICKED_KEY = 'donateClicked';
-
-function trackDonateClick(link) {
-	const mark = () => browser.storage.local.set({ [DONATE_CLICKED_KEY]: true });
-	link.addEventListener('click', mark);
-	link.addEventListener('auxclick', mark); // middle-click opens it too
-}
+const SIDEBAR_LINK_KEYS = ['desktopLink', 'qolLink', 'bugLink'];
 
 // Whether the LengthUI stats (length / cost / cached / messages left) are shown at all. Content-side
 // only, like usageSectionCollapsed: LengthUI reads it once at boot and never mounts when it's set.
@@ -297,7 +287,7 @@ class ProgressBar {
 		if (width !== '100%') this.container.style.width = width;
 
 		this.track = document.createElement('div');
-		this.track.className = 'ut-progress-track';
+		this.track.className = 'bg-bg-500 ut-progress-track';
 		if (height !== '6px') this.track.style.height = height;
 
 		this.bar = document.createElement('div');
@@ -410,28 +400,11 @@ function getSidebarRegularAnchor() {
 	};
 }
 
-// The first match of `selector` that is actually shown. claude.ai's #190 layout keeps the old page
-// mounted underneath it with visibility: hidden, so a plain querySelector can land there.
-function firstVisible(selector) {
-	return [...document.querySelectorAll(selector)].find(el => el.checkVisibility({ visibilityProperty: true })) ?? null;
-}
-
-// The dframe shell: claude.ai's current layout, on the web and in the desktop client. Its sidebar
-// used to be the <aside> itself; a layout under A/B test (issue #190, 2026-12) nests it as a <div>
-// inside a new <aside>, so match the class wherever it sits.
-function hasDframeShell() {
-	return !!document.querySelector('.dframe-sidebar');
-}
-
-// The direct child of `parent` that holds `el`, or null.
-function childContaining(parent, el) {
-	while (el && el.parentElement !== parent) el = el.parentElement;
-	return el;
-}
-
 function getSidebarDesktopAnchor() {
-	// The scroll area is a child of the sidebar body, or (the issue #190 variant) the same element.
-	const navScroll = document.querySelector('.dframe-sidebar-body.dframe-nav-scroll, .dframe-sidebar-body .dframe-nav-scroll');
+	const sidebarBody = document.querySelector('.dframe-sidebar-body');
+	if (!sidebarBody) return null;
+
+	const navScroll = sidebarBody.querySelector('.dframe-nav-scroll');
 	if (!navScroll) return null;
 
 	// Mount INSIDE the scroll area, above the recents, rather than as a fixed block above it.
@@ -443,11 +416,7 @@ function getSidebarDesktopAnchor() {
 	// so anchor on the recents block to land below the links. When the recents block isn't
 	// rendered (e.g. an account with no chats yet), the first non-extension child is the links
 	// block itself, so go after it instead; a null referenceNode appends.
-	// The block is found by the pinned/recents sections' testids first: both layouts have them, while
-	// the variant's nav links are loose children of the scroll area, so "after the first child" would
-	// land between two links there. The class is the fallback for a build without the testids.
-	const listSection = navScroll.querySelector('[data-testid="sidebar-pinned"], [data-testid="sidebar-recents"]');
-	const recents = childContaining(navScroll, listSection) || navScroll.querySelector(':scope > .dframe-recents-by-mode');
+	const recents = navScroll.querySelector(':scope > .dframe-recents-by-mode');
 	const navLinks = Array.from(navScroll.children).find(child => !child.classList.contains('ut-usage-sidebar'));
 	const referenceNode = recents || navLinks?.nextElementSibling || null;
 
@@ -467,11 +436,8 @@ function getChatAreaRegularAnchor() {
 	// stranding the stat line at the bottom of the page. Resolve from the input instead and sit
 	// after the flow child, which stacks the line inside the box beneath the input in both views.
 	// claude.ai/code's composer is the same box around its own input.
-	// The box is matched by its `rounded-composer` shape, not its colour: the background token
-	// changed from bg-surface-3 to bg-surface-popover (2026-11) and hid the line. bg-surface-3 is
-	// kept for clients still on the older build.
 	const chatInput = document.querySelector('[data-testid="chat-input"], [data-testid="code-prompt-input"]');
-	const composerFlowChild = chatInput?.closest('.rounded-composer > .relative.w-full.min-w-0, .bg-surface-3 > .relative.w-full.min-w-0');
+	const composerFlowChild = chatInput?.closest('.bg-surface-3 > .relative.w-full.min-w-0');
 	if (composerFlowChild) {
 		return {
 			insertAfter: composerFlowChild,
@@ -484,24 +450,13 @@ function getChatAreaRegularAnchor() {
 	// failure mode (the selector walking up to the whole page column), and mounting nothing beats
 	// mounting the line at the bottom of the page.
 	const modelSelector = document.querySelector(SELECTORS.MODEL_SELECTOR);
-	const toolbarRow = modelSelector?.closest('.flex.w-full.items-center');
-	if (toolbarRow && !(chatInput && toolbarRow.contains(chatInput))) {
-		return {
-			insertAfter: toolbarRow,
-			styles: { paddingLeft: '6px', paddingRight: '', paddingBottom: '' },
-		};
-	}
+	if (!modelSelector) return null;
 
-	// The issue #190 layout variant (2026-12): the composer's classes are hashed, so neither shape
-	// above exists. Find it by testids instead: the smallest block holding both the input and the
-	// send button is the input plus its controls row, and the line goes under it, as it does in
-	// the redesigned composer.
-	const sendButton = document.querySelector('[data-testid="chat-input-send"]');
-	let inputBlock = chatInput?.parentElement;
-	while (inputBlock && sendButton && !inputBlock.contains(sendButton)) inputBlock = inputBlock.parentElement;
-	if (!inputBlock || !sendButton) return null;
+	const toolbarRow = modelSelector.closest('.flex.w-full.items-center');
+	if (!toolbarRow || (chatInput && toolbarRow.contains(chatInput))) return null;
+
 	return {
-		insertAfter: inputBlock,
+		insertAfter: toolbarRow,
 		styles: { paddingLeft: '6px', paddingRight: '', paddingBottom: '' },
 	};
 }
@@ -513,8 +468,6 @@ function getChatAreaRegularAnchor() {
 const TITLE_AREA_STYLE_RESET = {
 	flexBasis: '',
 	width: '',
-	height: '',
-	boxSizing: '',
 	maxWidth: '',
 	alignSelf: '',
 	marginTop: '',
@@ -648,8 +601,7 @@ function getTitleStripAnchor(titleLine) {
 	const maxWidth = freeRight < column.right ? `${Math.max(0, Math.floor(freeRight - column.left - 8))}px` : '100%';
 
 	return {
-		// Outside the title group, so LengthUI removes it itself when the title goes.
-		detached: true,
+		isStrip: true,
 		parent: header,
 		referenceNode: null,
 		styles: {
@@ -733,69 +685,9 @@ function getDesktopTitleAreaAnchor(titleLine, headerRow) {
 	};
 }
 
-// The issue #190 layout variant (2026-12): a single-row `[data-testid="chat-header"]` whose title is a
-// bare `h2 > button[data-action="name"]` with hashed classes and no title testid. On the web that row
-// is the chat column's <header>, a fixed 45px; in Claude Desktop it is a div in the window's title bar
-// (.dframe-chrome-bar). Its children are React's and there is no room for a second line inside it.
-//
-// So the line hangs from the row instead: its last child, absolutely positioned just under the title
-// and lined up with the title's glyphs, reaching a little below the row's bottom edge. Being inside
-// the row, it moves with the title (sidebar, resize, rename) with no tracking, and it stacks with the
-// row above the messages. It isn't in the flow, because Desktop's page area starts below the title bar
-// and clips anything reaching above it. The part below the row covers the top of the message area:
-// on the web, tracker-styles.css stretches the header's frosted backdrop down over it; on Desktop the
-// line paints the page background itself and tracker-styles.css moves the divider below it. Both read
-// --ut-title-band-extend, set on the root because Desktop's divider isn't inside the row.
-const HASHED_TITLE_BAND_HEIGHT = TITLE_LINE_HEIGHT + 2;
-
-function getHashedHeaderTitleAreaAnchor() {
-	const row = firstVisible('[data-testid="chat-header"]:has(h2 > button[data-action="name"])');
-	const title = row?.querySelector('h2 > button[data-action="name"]');
-	if (!title) return null;
-
-	const rowRect = row.getBoundingClientRect();
-	const titleRect = title.getBoundingClientRect();
-	if (!rowRect.width || !titleRect.height) return null;
-	const text = title.querySelector('span') || title;
-	const inset = Math.max(0, Math.round(text.getBoundingClientRect().left - rowRect.left));
-	const top = Math.round(titleRect.bottom - rowRect.top);
-	// As wide as the chat column, to match the divider: Desktop's row ends before the window's edge.
-	const column = firstVisible('main[data-testid="chat-column"]')?.getBoundingClientRect();
-	const width = column?.width ? `${Math.round(column.right - rowRect.left)}px` : '100%';
-
-	// Written after the reads above, and only on change: a root custom property restyles the page.
-	const extend = `${Math.max(0, top + HASHED_TITLE_BAND_HEIGHT - Math.round(rowRect.height))}px`;
-	const rootStyle = document.documentElement.style;
-	if (rootStyle.getPropertyValue('--ut-title-band-extend') !== extend) rootStyle.setProperty('--ut-title-band-extend', extend);
-
-	return {
-		parent: row,
-		referenceNode: null,
-		// The row stays mounted when the title goes (/new): LengthUI removes the line itself.
-		detached: true,
-		styles: {
-			...TITLE_AREA_STYLE_RESET,
-			...TITLE_AREA_SINGLE_LINE,
-			position: 'absolute',
-			top: `${top}px`,
-			left: '0',
-			width,
-			boxSizing: 'border-box',
-			height: `${HASHED_TITLE_BAND_HEIGHT}px`,
-			lineHeight: `${TITLE_LINE_HEIGHT}px`,
-			paddingLeft: `${inset}px`,
-			paddingRight: '8px',
-			paddingBottom: '2px',
-		},
-		// Desktop's title bar has no backdrop to stretch over the part below it. ut-title-band scopes
-		// tracker-styles.css's rules to this anchor (they also require the row as the parent).
-		classes: { toggle: { 'text-text-500': true, 'bg-surface-1': !!row.closest('.dframe-chrome-bar'), 'ut-title-band': true } },
-	};
-}
-
 function getTitleAreaAnchor() {
-	const chatTitle = firstVisible(SELECTORS.CHAT_MENU);
-	if (!chatTitle) return getHashedHeaderTitleAreaAnchor();
+	const chatTitle = document.querySelector(SELECTORS.CHAT_MENU);
+	if (!chatTitle) return null;
 
 	const titleLine = chatTitle.closest('.flex-1') || chatTitle.parentElement;
 	if (!titleLine) return null;
@@ -811,13 +703,13 @@ function getTitleAreaAnchor() {
 const pageLayouts = {
 	// Desktop client layouts (checked first — desktop has dframe-sidebar, not nav.flex)
 	desktopChat: {
-		match() { return hasDframeShell() && !isCodePage() && !isIncognito() && !!getCurrentConversationId(); },
+		match() { return !!document.querySelector('aside.dframe-sidebar') && !isCodePage() && !!getCurrentConversationId(); },
 		anchors: {
 			sidebar: getSidebarDesktopAnchor,
 			chatArea: getChatAreaRegularAnchor,
 			titleArea() {
-				const chatTitle = firstVisible(SELECTORS.CHAT_MENU);
-				if (!chatTitle) return getHashedHeaderTitleAreaAnchor();
+				const chatTitle = document.querySelector(SELECTORS.CHAT_MENU);
+				if (!chatTitle) return null;
 
 				const titleLine = chatTitle.closest('.font-base-bold, .font-base') || chatTitle.parentElement;
 				if (!titleLine) return null;
@@ -832,7 +724,7 @@ const pageLayouts = {
 		},
 	},
 	desktopCoworkHome: {
-		match() { return hasDframeShell() && window.location.pathname === '/task/new'; },
+		match() { return !!document.querySelector('aside.dframe-sidebar') && window.location.pathname === '/task/new'; },
 		anchors: {
 			sidebar: getSidebarDesktopAnchor,
 			chatArea() {
@@ -853,7 +745,7 @@ const pageLayouts = {
 		},
 	},
 	desktopHome: {
-		match() { return hasDframeShell() && !isCodePage() && !getCurrentConversationId(); },
+		match() { return !!document.querySelector('aside.dframe-sidebar') && !isCodePage() && !getCurrentConversationId(); },
 		anchors: {
 			sidebar: getSidebarDesktopAnchor,
 			chatArea: getChatAreaRegularAnchor,
@@ -873,7 +765,7 @@ const pageLayouts = {
 		anchors: {
 			sidebar() {
 				// The current /code page runs in the same dframe shell as the chat UI.
-				if (hasDframeShell()) return getSidebarDesktopAnchor();
+				if (document.querySelector('aside.dframe-sidebar')) return getSidebarDesktopAnchor();
 
 				const sidebarNav = document.querySelector('nav.flex');
 
@@ -922,30 +814,21 @@ const pageLayouts = {
 		},
 	},
 	incognitoConversation: {
-		// Incognito chats behave like regular chats, but in their own full-screen page.
+		// Incognito conversations have no convID in the URL and a special sessionStorage key for it instead, but otherwise behave like regular chats.
 		match() { return isIncognito(); },
 		anchors: {
 			sidebar: getSidebarRegularAnchor,
 			chatArea: getChatAreaRegularAnchor,
 			titleArea() {
-				// The issue #190 layout's bar: the incognito frame, an icon, the label as a bare text
-				// node, then the exit button. Sit just before the button (after the label); the bar's
-				// gap spaces us.
-				const exitButton = firstVisible('[data-testid="incognito-frame"] > button[data-leaves-incognito]');
-				// Otherwise the label in the fixed title bar. Matched structurally rather than by
-				// its text: the layout is already gated on isIncognito(), and the English
-				// label breaks every other locale. The type class was text-sm; the current
-				// bar uses text-body-medium. The old class stays for clients still on it.
-				// Claude Desktop nests it in an icon + label group, centred in its title bar.
-				const label = !exitButton && firstVisible(
-					'.fixed.draggable > .text-body-medium.select-none, .fixed.draggable > .text-sm.select-none, .draggable .text-on-primary > .text-body-medium.select-none'
-				);
-				const position = exitButton ? { parent: exitButton.parentElement, referenceNode: exitButton }
-					: label ? { insertAfter: label } : null;
-				if (!position) return null;
+				// The label used to live under .z-header, which no longer exists - it now sits
+				// in a fixed title bar. Matched structurally rather than by its text: the layout
+				// is already gated on isIncognito(), so testing for "Incognito chat"
+				// bought nothing and broke in every locale but English.
+				const label = document.querySelector('.fixed.draggable > .text-sm.select-none');
+				if (!label) return null;
 
 				return {
-					...position,
+					insertAfter: label,
 					styles: {
 						...TITLE_AREA_STYLE_RESET,
 						// That bar is a fixed-height, nowrap flex row with room to spare, so sit

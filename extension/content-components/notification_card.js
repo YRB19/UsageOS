@@ -71,7 +71,7 @@ async function checkForDonationMilestone() {
 	card.addHeader(localize('card.title'));
 	card.addText(localize('card.donation_milestone', { n: Math.floor(next / DONATION_1M) }));
 	card.addText(localize('card.donation_support'), { bold: true });
-	trackDonateClick(card.addKofiButton());
+	card.addKofiButton();
 	addQoLButton(card);
 	card.finish().show();
 }
@@ -110,7 +110,7 @@ async function showSettingsModal() {
 		sendBackgroundMessage({ type: 'getResetNotifEnabled' }),
 		sendBackgroundMessage({ type: 'getResetNotifThreshold' }),
 		sendBackgroundMessage({ type: 'getExtraUsageAgainstLimit' }),
-		browser.storage.local.get([LENGTH_DISPLAY_KEY, DONATE_CLICKED_KEY]),
+		browser.storage.local.get(LENGTH_DISPLAY_KEY),
 		getSidebarDisplayPrefs(),
 		sendBackgroundMessage({ type: 'isElectron' }),
 	]);
@@ -206,8 +206,7 @@ async function showSettingsModal() {
 		}
 	}
 	linkToggles.push(['bugLink', 'card.sidebar_bug_link']);
-	// Only offered to someone who has clicked a donate button at least once.
-	if (stored[DONATE_CLICKED_KEY] === true) linkToggles.push(['donateLink', 'card.sidebar_donate_link']);
+	linkToggles.length = 0;  // USAGEOS-HOOK:ui-no-footer-toggles
 	linkToggles.forEach(([key, labelKey], i) => {
 		const input = settingsToggle(sidebarSection, localize(labelKey), isSidebarItemVisible(sidebarPrefs, key));
 		// Set the links apart from the bars above them.
@@ -292,14 +291,9 @@ document.addEventListener('ut:toggleSettings', () => {
 				set: (key, value) => browser.storage.local.set({ [key]: value }),
 			},
 			rateDelayDays: 7,
-			decorate: (card, kind) => {
-				card.element.querySelectorAll('a[href*="ko-fi.com"]').forEach(trackDonateClick);
-				if (kind !== 'version') return;
-				addQoLButton(card);
-				addDesktopFooter(card);
-			},
+			decorate: (card) => card.element.querySelectorAll('a[href*="ko-fi.com"]').forEach(link => link.remove()),  // USAGEOS-HOOK:ui-no-card-promotions
 		});
-		await checkForDonationMilestone();
+		// Donation milestone prompts are disabled in UsageOS.  // USAGEOS-HOOK:ui-no-donation-prompts
 	} catch (error) {
 		await Log('error', 'Notification checks failed:', error);
 	}

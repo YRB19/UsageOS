@@ -388,10 +388,11 @@ class UsageUI {
 		const donateFooter = this.createDonateFooter();
 		content.appendChild(donateFooter);
 
+		content.querySelectorAll('.ut-sidebar-footer, .ut-desktop-footer').forEach(footer => footer.remove());  // USAGEOS-HOOK:ui-no-footer-links
 		container.appendChild(header);
 		container.appendChild(content);
 
-		const elements = { container, content, toggle, desktopFooter, qolFooter, bugFooter, donateFooter };
+		const elements = { container, content, toggle, desktopFooter, qolFooter, bugFooter };
 		toggle.addEventListener('click', () => this.setCollapsed(!this.state.collapsed));
 
 		return elements;
@@ -469,11 +470,6 @@ class UsageUI {
 		const bugFooter = this.elements.sidebar?.bugFooter;
 		if (bugFooter) {
 			bugFooter.style.display = isSidebarItemVisible(prefs, 'bugLink') ? '' : 'none';
-		}
-
-		const donateFooter = this.elements.sidebar?.donateFooter;
-		if (donateFooter) {
-			donateFooter.style.display = isSidebarItemVisible(prefs, 'donateLink') ? '' : 'none';
 		}
 
 		if (this.state.usageData) this.renderAll();
@@ -565,7 +561,6 @@ class UsageUI {
 		link.className = 'ut-link';
 		link.style.cssText = 'background: #2c84db; color: white; padding: 2px 6px; border-radius: 4px; display: inline-block;';
 		link.textContent = '☕ ' + localize('usage.footer_kofi');
-		trackDonateClick(link);
 
 		footer.appendChild(link);
 		return footer;
@@ -595,6 +590,8 @@ class UsageUI {
 		let progressBar = null;
 		if (!isMobileLayout()) {
 			progressBar = new ProgressBar({ width: '100%' });
+			progressBar.track.classList.remove('bg-bg-500');
+			progressBar.track.classList.add('bg-bg-200');
 			leftContainer.appendChild(progressBar.container);
 		}
 
@@ -629,15 +626,14 @@ class UsageUI {
 	}
 
 	createTooltips() {
-		// Peak hours (weekdays 5-11 AM Pacific) in the user's local timezone
+		// Convert peak hours (1pm-7pm GMT) to user's local timezone
 		const formatLocal = (utcHour) => {
 			const d = new Date();
 			d.setUTCHours(utcHour, 0, 0, 0);
 			return d.toLocaleTimeString(currentLocale(), { hour: 'numeric', minute: '2-digit' });
 		};
-		const [peakStartUTC, peakEndUTC] = peakWindowUTC();
-		const peakStart = formatLocal(peakStartUTC);
-		const peakEnd = formatLocal(peakEndUTC);
+		const peakStart = formatLocal(12);
+		const peakEnd = formatLocal(18);
 
 		const { chat } = this.elements;
 		for (const el of [chat.usageDisplay, chat.resetDisplay, chat.peakIndicator]) el.style.cursor = 'help';

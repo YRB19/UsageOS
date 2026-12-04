@@ -71,11 +71,7 @@ if (browser.contextMenus) {
 			contexts: ['action']
 		});
 
-		browser.contextMenus.create({
-			id: 'openDonatePage',
-			title: 'Donate',
-			contexts: ['action']
-		});
+		// UsageOS does not add a donation context-menu item.  // USAGEOS-HOOK:bg-no-donate-menu
 
 	});
 
@@ -84,13 +80,7 @@ if (browser.contextMenus) {
 			browser.tabs.create({
 				url: browser.runtime.getURL('common/log/viewer.html')
 			});
-		} else if (info.menuItemId === 'openDonatePage') {
-			browser.tabs.create({
-				url: "https://ko-fi.com/lugia19"
-			});
-			// Unlocks the settings toggle for the sidebar's donate link (DONATE_CLICKED_KEY in content_utils.js).
-			setStorageValue('donateClicked', true);
-		}
+  // USAGEOS-HOOK:bg-no-donate-handler
 	});
 }
 
