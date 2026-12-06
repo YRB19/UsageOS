@@ -1,4 +1,1 @@
-Added support for Fable 5.2
-On plans without a 5-hour limit (Ultra), the chat stat line shows the weekly limit instead of disappearing
-Models the tracker doesn't know yet are recognized from the model picker, so their cost and cache timer stay right
-Tooltips show above the settings window again
+Free plan: the sidebar again says to send a message when your session usage isn't known yet, instead of showing the weekly limit in its place

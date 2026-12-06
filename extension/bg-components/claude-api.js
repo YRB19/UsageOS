@@ -192,16 +192,19 @@ async function recheckTierForEmptyUsage(api) {
 	return tier;
 }
 
-// claude.ai reports no limits at all on the free plan - /usage answers 200 with every field null
-// and an empty `limits` array - while the completion stream still carries real 5h and 7d windows.
-// Stand the stored stream snapshot in when, and only when, the endpoint gave us nothing.
+// claude.ai under-reports limits on the free plan, while the completion stream still carries real 5h
+// and 7d windows. As of 2026-08 /usage answered 200 with every field null and an empty `limits`
+// array; by 2026-12 some free accounts get a `weekly_all` entry but still no session (issue #197),
+// while others still get nothing. So the stored stream snapshot fills each limit /usage left null,
+// one by one, and /usage wins wherever it has a value.
 //
 // Gated to claude_free deliberately. On any other tier an empty /usage means something unexpected
 // happened, and quietly serving a snapshot of unknown age would hide that rather than surface it.
+// The tier recheck stays keyed to a completely empty /usage: that is what a lapsed subscription
+// looks like while the cached org record still says paid.
 async function applySseUsageFallback(usageData, api) {
-	if (!usageData.hasNoReportedUsage()) return;
-
 	if (usageData.subscriptionTier !== 'claude_free') {
+		if (!usageData.hasNoReportedUsage()) return;
 		const tier = await recheckTierForEmptyUsage(api);
 		if (tier !== 'claude_free') return;
 		// The org record was stale, so the tier on the object is too. Correct it before anything
@@ -209,8 +212,15 @@ async function applySseUsageFallback(usageData, api) {
 		usageData.subscriptionTier = tier;
 	}
 
+	// Which limits /usage itself reported, before anything is filled in, so a log shows which shape
+	// of free-plan response this account gets.
+	const reported = usageData.getActiveLimits().map(limit => limit.key);
+
 	const stored = await sseUsageCache.get(usageData.orgId);
-	if (!stored) return;
+	if (!stored) {
+		await Log("Free plan, /usage reported:", reported, "- no stream usage stored yet");
+		return;
+	}
 
 	// A window whose reset has passed is not "stale data to refresh" - there is no active window at
 	// all until the next message, and its true figure is unknowable until then. Dropping it also
@@ -219,6 +229,7 @@ async function applySseUsageFallback(usageData, api) {
 	const now = Date.now();
 	const applied = [];
 	for (const key of ['session', 'weekly']) {
+		if (usageData.limits[key]) continue;
 		const limit = stored[key];
 		if (!limit?.resetsAt || limit.resetsAt <= now) continue;
 		usageData.limits[key] = { ...limit };
@@ -228,7 +239,7 @@ async function applySseUsageFallback(usageData, api) {
 	// These percentages only advance when a message is sent, since sending is the only thing that
 	// refreshes them. Between messages they are a floor, never an overstatement - usage within a
 	// window only ever rises.
-	if (applied.length) await Log("Applied stream usage fallback for:", usageData.orgId, applied);
+	await Log("Free plan, /usage reported:", reported, "- filled from the stream:", applied);
 }
 
 // Pure HTTP/API layer
@@ -956,6 +967,9 @@ class ConversationAPI {
 
 		const { currentTrunk, compactionIdx, turnIdx, outputIdx, now, next } = cachingInfo;
 		const conversationIsCached = now.conversationIsCached;
+		// How many times the current branch was compacted, for the length's indicator. Only the
+		// latest boundary matters for pricing (compactionIdx); the earlier ones are inside its summary.
+		const compactions = currentTrunk.filter((m, i) => m.compaction_summary?.length || isCompactionDivider(m, currentTrunk[i - 1])).length;
 
 		// Initialize token counting. Two cache flags walk the trunk in parallel: `now` prices this
 		// message, `next` prices the one after it. They differ only in where the boundary sits.
@@ -1224,6 +1238,7 @@ class ConversationAPI {
 			settings: effectiveSettings,
 			lastMessageTimestamp: lastMessageTimestamp,
 			lengthIsEstimate: lengthIsEstimate && !lengthIsExact,
+			compactions,
 			orgId: this.api.orgId,
 			workspaceUpgraded: !!conversationData.workspace_upgraded,
 			// The session's own context window, which beats CONFIG.CONTEXT_WINDOWS (see getContextWindow).

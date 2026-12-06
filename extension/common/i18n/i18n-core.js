@@ -15,9 +15,11 @@
 // language themselves: have a content script store currentLocale() somewhere they can read, and
 // call translate(locale, key, vars) there instead of localize().
 
-const I18N_LOCALES = ['en', 'fr', 'de', 'hi', 'id', 'it', 'ja', 'ko', 'pt-BR', 'es'];
-
-// Deliberately untranslated: each language is shown in its own script.
+// Every language claude.ai offers, by table tag, with its name as shown in the language picker
+// (deliberately untranslated: each language in its own script). 'en' is the base and fallback, and
+// claude.ai's regional variants share one table (es-419 and es-ES -> es, en-US -> en). The first ten
+// were translated by hand, the rest (claude.ai's 2026-11 additions, kept last: ACCOUNT_LOCALES
+// relies on it) by common/scripts/translate-i18n.js, which keeps all of them current.
 const LANGUAGE_NATIVE_NAMES = {
 	'en': 'English',
 	'fr': 'Français',
@@ -29,6 +31,53 @@ const LANGUAGE_NATIVE_NAMES = {
 	'ko': '한국어',
 	'pt-BR': 'Português (Brasil)',
 	'es': 'Español',
+	'am': 'አማርኛ',
+	'ar': 'العربية',
+	'be': 'Беларуская',
+	'bho': 'भोजपुरी',
+	'bn': 'বাংলা',
+	'da': 'Dansk',
+	'fi': 'Suomi',
+	'fil': 'Filipino',
+	'gu': 'ગુજરાતી',
+	'ha': 'Hausa',
+	'he': 'עברית',
+	'ig': 'Igbo',
+	'kn': 'ಕನ್ನಡ',
+	'ml': 'മലയാളം',
+	'mr': 'मराठी',
+	'nb': 'Norsk bokmål',
+	'nl': 'Nederlands',
+	'ny': 'Chichewa',
+	'om': 'Oromoo',
+	'pl': 'Polski',
+	'pt-PT': 'Português (Portugal)',
+	'rn': 'Ikirundi',
+	'ru': 'Русский',
+	'rw': 'Ikinyarwanda',
+	'so': 'Soomaali',
+	'sv': 'Svenska',
+	'sw': 'Kiswahili',
+	'ta': 'தமிழ்',
+	'te': 'తెలుగు',
+	'th': 'ไทย',
+	'tr': 'Türkçe',
+	'uk': 'Українська',
+	'ur': 'اردو',
+	'vi': 'Tiếng Việt',
+	'wo': 'Wolof',
+	'yo': 'Èdè Yorùbá',
+	'zh-Hans': '简体中文',
+	'zh-Hant': '繁體中文',
+};
+const I18N_LOCALES = Object.keys(LANGUAGE_NATIVE_NAMES);
+
+// Other tags for a table's language: browser (navigator.language) forms of Chinese and Norwegian,
+// and legacy codes. Tried after an exact match and a script subtag, before the bare base language.
+const LOCALE_ALIASES = {
+	'zh': 'zh-Hans', 'zh-cn': 'zh-Hans', 'zh-sg': 'zh-Hans', 'zh-my': 'zh-Hans',
+	'zh-tw': 'zh-Hant', 'zh-hk': 'zh-Hant', 'zh-mo': 'zh-Hant',
+	'no': 'nb', 'nn': 'nb', 'iw': 'he', 'tl': 'fil', 'pt': 'pt-BR',
 };
 
 const I18N_OVERRIDE_KEY = 'claude_ext_language';
@@ -38,18 +87,24 @@ const ACCOUNT_LOCALE_TTL = 24 * 60 * 60 * 1000;
 // How long a refresh in progress holds off other refreshes (other worlds, other extensions).
 const ACCOUNT_LOCALE_CLAIM = 60 * 1000;
 
-// The locales claude.ai itself offers, in the form /api/account_profile reports them.
-const ACCOUNT_LOCALES = ['en-US', 'de-DE', 'fr-FR', 'ko-KR', 'ja-JP', 'es-419', 'es-ES', 'it-IT', 'hi-IN', 'pt-BR', 'id-ID'];
+// The locales claude.ai itself offers, in the form /api/account_profile reports them: its original
+// eleven, plus the 2026-11 additions, which it reports as their table tags (zh-Hans, ru, ...).
+const ACCOUNT_LOCALES = [
+	'en-US', 'de-DE', 'fr-FR', 'ko-KR', 'ja-JP', 'es-419', 'es-ES', 'it-IT', 'hi-IN', 'pt-BR', 'id-ID',
+	...I18N_LOCALES.slice(I18N_LOCALES.indexOf('am')),
+];
 
-// Map any language tag (en-US, es-419, pt, ...) to one of I18N_LOCALES. Falls back to 'en'.
+// Map any language tag (en-US, es-419, zh-TW, pt, ...) to one of I18N_LOCALES. Falls back to 'en'.
 function normalizeLocale(raw) {
 	if (!raw || typeof raw !== 'string') return 'en';
-	const lower = raw.toLowerCase().trim();
+	const lower = raw.toLowerCase().trim().replace(/_/g, '-');
 	const exact = I18N_LOCALES.find(l => l.toLowerCase() === lower);
 	if (exact) return exact;
-	const base = lower.split('-')[0];
-	if (base === 'pt') return 'pt-BR';
-	return I18N_LOCALES.find(l => l === base) || 'en';
+	// zh-Hant-TW -> zh-Hant: a table tag followed by more subtags.
+	const prefix = I18N_LOCALES.find(l => l.includes('-') && lower.startsWith(l.toLowerCase() + '-'));
+	if (prefix) return prefix;
+	const [base, region] = lower.split('-');
+	return LOCALE_ALIASES[`${base}-${region}`] || LOCALE_ALIASES[base] || I18N_LOCALES.find(l => l === base) || 'en';
 }
 
 // {locale, expiry}, or null. locale is whatever the account reported (or null while a first
