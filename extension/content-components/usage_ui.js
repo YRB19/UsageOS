@@ -176,7 +176,9 @@ class UsageSection {
 	// settings also empties the container, and that user must not be told the server reports
 	// nothing. Appended last so it can never land between bars.
 	renderNotice(usageData) {
-		if (!usageData.hasNoReportedUsage()) {
+		// A free account that /usage gives only a weekly limit still needs the hint: the session is
+		// what it is missing, and only a message brings it.
+		if (!usageData.hasNoReportedUsage() && !usageData.isAwaitingFreeSession()) {
 			if (this.notice) {
 				this.notice.remove();
 				this.notice = null;
@@ -187,8 +189,10 @@ class UsageSection {
 		if (!this.notice) {
 			this.notice = document.createElement('div');
 			this.notice.className = 'ut-usage-notice text-text-400 text-xs';
-			this.elements.barsContainer.appendChild(this.notice);
 		}
+		// Re-appended every render: the free plan can show bars alongside it, and renderAll re-appends
+		// those rows, which would otherwise push the notice above them.
+		this.elements.barsContainer.appendChild(this.notice);
 
 		this.notice.replaceChildren();
 
@@ -392,7 +396,7 @@ class UsageUI {
 		container.appendChild(header);
 		container.appendChild(content);
 
-		const elements = { container, content, toggle, desktopFooter, qolFooter, bugFooter };
+		const elements = { container, content, toggle, desktopFooter, qolFooter, bugFooter, donateFooter };
 		toggle.addEventListener('click', () => this.setCollapsed(!this.state.collapsed));
 
 		return elements;
@@ -470,6 +474,11 @@ class UsageUI {
 		const bugFooter = this.elements.sidebar?.bugFooter;
 		if (bugFooter) {
 			bugFooter.style.display = isSidebarItemVisible(prefs, 'bugLink') ? '' : 'none';
+		}
+
+		const donateFooter = this.elements.sidebar?.donateFooter;
+		if (donateFooter) {
+			donateFooter.style.display = isSidebarItemVisible(prefs, 'donateLink') ? '' : 'none';
 		}
 
 		if (this.state.usageData) this.renderAll();
@@ -561,6 +570,7 @@ class UsageUI {
 		link.className = 'ut-link';
 		link.style.cssText = 'background: #2c84db; color: white; padding: 2px 6px; border-radius: 4px; display: inline-block;';
 		link.textContent = '☕ ' + localize('usage.footer_kofi');
+		trackDonateClick(link);
 
 		footer.appendChild(link);
 		return footer;
@@ -590,8 +600,6 @@ class UsageUI {
 		let progressBar = null;
 		if (!isMobileLayout()) {
 			progressBar = new ProgressBar({ width: '100%' });
-			progressBar.track.classList.remove('bg-bg-500');
-			progressBar.track.classList.add('bg-bg-200');
 			leftContainer.appendChild(progressBar.container);
 		}
 
@@ -626,14 +634,15 @@ class UsageUI {
 	}
 
 	createTooltips() {
-		// Convert peak hours (1pm-7pm GMT) to user's local timezone
+		// Peak hours (weekdays 5-11 AM Pacific) in the user's local timezone
 		const formatLocal = (utcHour) => {
 			const d = new Date();
 			d.setUTCHours(utcHour, 0, 0, 0);
 			return d.toLocaleTimeString(currentLocale(), { hour: 'numeric', minute: '2-digit' });
 		};
-		const peakStart = formatLocal(12);
-		const peakEnd = formatLocal(18);
+		const [peakStartUTC, peakEndUTC] = peakWindowUTC();
+		const peakStart = formatLocal(peakStartUTC);
+		const peakEnd = formatLocal(peakEndUTC);
 
 		const { chat } = this.elements;
 		for (const el of [chat.usageDisplay, chat.resetDisplay, chat.peakIndicator]) el.style.cursor = 'help';

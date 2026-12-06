@@ -3,13 +3,38 @@
 
 import { CONFIG } from '../bg-components/utils.js';
 
-// Check if current time is during Anthropic's peak hours (weekdays 1pm-7pm GMT)
-export function isPeakHours() {
-	const now = new Date();
-	const day = now.getUTCDay(); // 0=Sun, 6=Sat
-	const hour = now.getUTCHours();
-	if (day === 0 || day === 6) return false;
-	return hour >= 12 && hour < 18;
+// Anthropic's peak window is weekdays 5-11 AM Pacific. It is defined in Pacific time, so it is
+// derived from America/Los_Angeles rather than a fixed UTC window, which goes an hour off at every
+// US DST change.
+const PEAK_START_HOUR = 5; // inclusive
+const PEAK_END_HOUR = 11;  // exclusive
+const PACIFIC_FORMAT = new Intl.DateTimeFormat('en-US', {
+	timeZone: 'America/Los_Angeles',
+	hourCycle: 'h23',
+	weekday: 'short',
+	year: 'numeric', month: 'numeric', day: 'numeric',
+	hour: 'numeric', minute: 'numeric', second: 'numeric',
+});
+
+// The wall-clock fields of `date` in Pacific time, as strings keyed by part type.
+function pacificParts(date) {
+	const parts = {};
+	for (const part of PACIFIC_FORMAT.formatToParts(date)) parts[part.type] = part.value;
+	return parts;
+}
+
+// [start, end) of the peak window in UTC hours, for the Pacific offset in effect at `date`.
+export function peakWindowUTC(date = new Date()) {
+	const p = pacificParts(date);
+	const pacificAsUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+	const offsetHours = Math.round((pacificAsUTC - date.getTime()) / 60000) / 60;
+	return [PEAK_START_HOUR - offsetHours, PEAK_END_HOUR - offsetHours];
+}
+
+export function isPeakHours(date = new Date()) {
+	const { weekday, hour } = pacificParts(date);
+	if (weekday === 'Sat' || weekday === 'Sun') return false;
+	return Number(hour) >= PEAK_START_HOUR && Number(hour) < PEAK_END_HOUR;
 }
 
 // "We looked, and we could not tell which model this is" - distinct from "the caller expressed no
@@ -275,10 +300,21 @@ export class UsageData {
 	// 2026-11: /usage reports five_hour null and no `session` entry, only the weekly ones.
 	// Decided by what /usage reports, never by tier, so a plan that gains or loses the session limit
 	// just works.
+	// The free plan is the exception: it has a session limit, but /usage never reports it (at most
+	// `weekly_all`, issue #197), so it only appears once a message's stream has carried it. Until
+	// then the weekly limit must not stand in for it as if this were Ultra.
 	getPrimaryLimit(model) {
 		const session = this.limits.session;
 		if (session) return { key: 'session', ...session };
+		if (this.isAwaitingFreeSession()) return null;
 		return this.getBindingWeeklyLimit(model);
+	}
+
+	// A free account with no session figure yet: no message in the current window (or since the
+	// stream snapshot lapsed). Derived rather than stamped, because the content scripts' stream
+	// partial writes limits.session directly and must clear this the moment it does.
+	isAwaitingFreeSession() {
+		return this.subscriptionTier === 'claude_free' && !this.limits.session;
 	}
 
 	// Countdown info for a limit key (the stat line's primary limit).
@@ -414,6 +450,7 @@ export class ConversationData {
 		this.settings = data.settings || {};
 		this.lastMessageTimestamp = data.lastMessageTimestamp || null; // Timestamp of the last message in the conversation
 		this.lengthIsEstimate = data.lengthIsEstimate || false; // True if length may be inaccurate due to features
+		this.compactions = data.compactions || 0; // Compactions on the current branch; length counts from the latest
 		this.orgId = data.orgId || null;
 
 		// Runs on a Claude Code session (workspace-upgraded), whose context window differs from a plain
@@ -548,6 +585,7 @@ export class ConversationData {
 			settings: this.settings,
 			lastMessageTimestamp: this.lastMessageTimestamp,
 			lengthIsEstimate: this.lengthIsEstimate,
+			compactions: this.compactions,
 			orgId: this.orgId,
 			workspaceUpgraded: this.workspaceUpgraded,
 			sessionContext: this.sessionContext

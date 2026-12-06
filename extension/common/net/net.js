@@ -14,7 +14,7 @@
 (function () {
 	'use strict';
 
-	const VERSION = 5; // 1: the unversioned first release, which filled members with ??=; 3: bard decoding; 4: bard encoding, frame rewriting; 5: bardRpcRequest
+	const VERSION = 8; // 1: the unversioned first release, which filled members with ??=; 3: bard decoding; 4: bard encoding, frame rewriting; 5: bardRpcRequest; 6: URL fragments ignored; 7: Connect frames over SSE; 8: rewriting them too
 
 	const existing = globalThis.ClaudeExtNet;
 	if (existing && (existing.VERSION ?? 1) >= VERSION) return;
@@ -48,10 +48,16 @@
 
 	// ======== claude.ai API URLs ========
 
+	// A URL without its query string or fragment. Not just the query: claude.ai sends messages to
+	// .../completion#send (2026-12), which an endsWith('/completion') on the query-stripped URL misses.
+	function urlPath(url) {
+		return String(url).split(/[?#]/, 1)[0];
+	}
+
 	// { orgId, conversationId } from an API URL (/organizations/<id>/chat_conversations/<id>/...).
 	// Either is null when the URL doesn't have it.
 	net.getApiIds = function (url) {
-		const path = String(url).split('?')[0];
+		const path = urlPath(url);
 		return {
 			orgId: path.match(/\/organizations\/([^/]+)/)?.[1] ?? null,
 			conversationId: path.match(/\/chat_conversations\/([^/]+)/)?.[1] ?? null,
@@ -61,7 +67,7 @@
 	// Whether a URL is a message send (.../completion). With { retry: true }, also a regenerate
 	// (.../retry_completion). The retry choice is explicit because callers differ on purpose.
 	net.isCompletionUrl = function (url, { retry = false } = {}) {
-		const path = String(url).split('?')[0];
+		const path = urlPath(url);
 		return path.endsWith('/completion') || (retry && path.endsWith('/retry_completion'));
 	};
 
@@ -293,6 +299,66 @@
 		return { endStream: !!(flags & FRAME_END), payload: data, trailers };
 	}
 
+	// Since 2026-12 claude.ai also serves a streaming call (StreamTimeline, after the page's first one)
+	// as text/event-stream: each event's data is one or more Connect frames, base64-encoded, and frames
+	// may still be gzipped. Only a Response says so (its content-type); a bare ReadableStream is read
+	// as plain frames.
+	function isConnectOverSse(source) {
+		return typeof Response !== 'undefined' && source instanceof Response &&
+			!!source.headers.get('content-type')?.includes('text/event-stream');
+	}
+
+	function base64Bytes(text) {
+		const binary = atob(text.replace(/\s+/g, ''));
+		const bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+		return bytes;
+	}
+
+	// readConnectFrames for the SSE form: same onFrame contract and return values. Drives its own
+	// reader (readSseEvents' callback is synchronous, and opening a frame isn't), so each frame is
+	// delivered as its event arrives: a timeline stream stays open for minutes.
+	async function readConnectSseFrames(response, onFrame, maxFrameBytes) {
+		const reader = response.body.getReader();
+		const stop = () => { reader.cancel().catch(() => { }); };
+		const decoder = new TextDecoder();
+		const splitter = net.createSseSplitter();
+		// maxFrameBytes limits each decoded frame (checked below), not an event: one event may carry
+		// several frames. This only bounds an event that never ends, loosely enough that an event of
+		// many valid frames is never cut short (base64 is 4/3 of the bytes).
+		const maxChars = maxFrameBytes === Infinity ? Infinity : Math.ceil(maxFrameBytes * 16 * 4 / 3) + 1024;
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				const events = done
+					? [...splitter.push(decoder.decode()), ...splitter.flush()]
+					: splitter.push(decoder.decode(value, { stream: true }));
+				for (const event of events) {
+					if (!event.dataText) continue;
+					let bytes;
+					try {
+						bytes = base64Bytes(event.dataText);
+					} catch (e) {
+						continue; // not base64, so not a frame
+					}
+					for (const frame of net.splitConnectFrames(bytes)) {
+						if (frame.payload.length > maxFrameBytes || onFrame(await openFrame(frame)) === false) {
+							stop();
+							return false;
+						}
+					}
+				}
+				if (done) return true;
+				if (splitter.bufferedChars > maxChars) {
+					stop();
+					return false;
+				}
+			}
+		} finally {
+			reader.releaseLock();
+		}
+	}
+
 	// Read a Connect streaming body (a Response or a ReadableStream) to the end, calling onFrame for
 	// every frame with { endStream, payload, trailers }: payload already gunzipped; for the end-of-stream
 	// frame, trailers is its parsed JSON ({} if unparseable), otherwise null. Frames split across chunks
@@ -300,6 +366,7 @@
 	// it too. Both cancel the stream without waiting (see readSseEvents) and resolve false. Resolves true
 	// at the end of the stream. Stream errors reject, after the frames that did arrive were delivered.
 	net.readConnectFrames = async function (source, onFrame, { maxFrameBytes = Infinity } = {}) {
+		if (isConnectOverSse(source)) return readConnectSseFrames(source, onFrame, maxFrameBytes);
 		const reader = (typeof Response !== 'undefined' && source instanceof Response ? source.body : source).getReader();
 		const stop = () => { reader.cancel().catch(() => { }); };
 		const frames = frameBuffer(maxFrameBytes);
@@ -1130,13 +1197,58 @@
 	// in a patch never breaks the page's stream. inject(payload) adds a plain frame of our own, delivered
 	// at the next frame boundary, even while the source is idle; it returns false (and does nothing)
 	// once the stream has ended, been cancelled or errored. Cancelling `stream` cancels the source.
+	//
+	// A text/event-stream Response (the SSE form, see isConnectOverSse) is rewritten in that form: each
+	// event's frames go through onFrame as above and leave as one event again, `data: <base64>`; an
+	// event that isn't base64 frames (a comment, say) passes through as it came, and injected frames
+	// go out as events of their own. The rewritten stream must stay SSE: the page reads it by its
+	// first byte, and the headers still say text/event-stream.
 	net.rewriteConnectStream = function (source, onFrame, { onError } = {}) {
+		const sse = isConnectOverSse(source);
 		const reader = (typeof Response !== 'undefined' && source instanceof Response ? source.body : source).getReader();
 		const frames = frameBuffer();
+		// SSE: what's been read and not yet sent, in order: { frames } for an event of Connect frames,
+		// { text } for one passed through as it came.
+		const units = [];
+		const textDecoder = sse ? new TextDecoder() : null;
+		const textEncoder = sse ? new TextEncoder() : null;
+		const splitter = sse ? net.createSseSplitter() : null;
 		const injected = [];
 		let closed = false;
+		let ended = false;
 		let wake = null;
 		let pendingRead = null;
+
+		const addEvent = (event) => {
+			if (event.dataText !== null) {
+				try {
+					const bytes = base64Bytes(event.dataText);
+					let at = 0;
+					const parts = net.splitConnectFrames(bytes).map(({ flags, payload }) => {
+						const frame = bytes.slice(at, at + 5 + payload.length);
+						at += frame.length;
+						return { flags, frame, payload: frame.subarray(5) };
+					});
+					// Whole frames only: anything else isn't ours to reframe.
+					if (parts.length && at === bytes.length) {
+						units.push({ frames: parts });
+						return;
+					}
+				} catch (e) { /* not base64: pass it through */ }
+			}
+			units.push({ text: event.raw + '\n\n' });
+		};
+		const readChunk = (value) => {
+			if (!sse) return frames.push(value);
+			for (const event of splitter.push(textDecoder.decode(value, { stream: true }))) addEvent(event);
+		};
+		const takeUnit = () => {
+			if (sse) return units.shift();
+			const f = frames.take();
+			return f && { frames: [f] };
+		};
+		// Outgoing frames as body bytes: themselves, or as one SSE event.
+		const out = (list) => sse ? (list.length ? [textEncoder.encode(`data: ${base64(concat(list))}\n\n`)] : []) : list;
 		// The reporter must not break fail-open either: an error it throws is swallowed.
 		const report = (e) => {
 			try {
@@ -1167,20 +1279,37 @@
 				try {
 					for (;;) {
 						if (injected.length) {
-							controller.enqueue(injected.shift());
+							for (const chunk of out([injected.shift()])) controller.enqueue(chunk);
 							return;
 						}
-						const f = frames.take();
-						if (f) {
-							const out = await rewrite(f);
-							// Our frames must not follow the end-of-stream frame: flush them first.
-							if (f.flags & FRAME_END) {
-								closed = true;
-								out.unshift(...injected.splice(0));
+						const unit = takeUnit();
+						if (unit?.text !== undefined) {
+							controller.enqueue(textEncoder.encode(unit.text));
+							return;
+						}
+						if (unit) {
+							const list = [];
+							for (const f of unit.frames) {
+								const rewritten = await rewrite(f);
+								// Our frames must not follow the end-of-stream frame: flush them first.
+								if (f.flags & FRAME_END) {
+									closed = true;
+									rewritten.unshift(...injected.splice(0));
+								}
+								list.push(...rewritten);
 							}
-							for (const frame of out) controller.enqueue(frame);
-							if (out.length) return;
+							const chunks = out(list);
+							for (const chunk of chunks) controller.enqueue(chunk);
+							if (chunks.length) return;
 							continue;
+						}
+						if (ended) {
+							closed = true; // from here on inject() refuses; frames it accepted before still go out
+							for (const chunk of out(injected.splice(0))) controller.enqueue(chunk);
+							const rest = frames.rest(); // a truncated last frame: pass it on as it came
+							if (rest.length) controller.enqueue(rest);
+							controller.close();
+							return;
 						}
 						pendingRead ??= reader.read();
 						const woken = new Promise(resolve => { wake = resolve; });
@@ -1188,14 +1317,12 @@
 						if (r === undefined) continue; // inject() woke us
 						pendingRead = null;
 						if (r.done) {
-							closed = true; // from here on inject() refuses; frames it accepted before still go out
-							for (const frame of injected.splice(0)) controller.enqueue(frame);
-							const rest = frames.rest(); // a truncated last frame: pass it on as it came
-							if (rest.length) controller.enqueue(rest);
-							controller.close();
-							return;
+							ended = true;
+							// The last event may lack its closing blank line.
+							if (sse) for (const event of [...splitter.push(textDecoder.decode()), ...splitter.flush()]) addEvent(event);
+							continue;
 						}
-						frames.push(r.value);
+						readChunk(r.value);
 					}
 				} catch (e) {
 					closed = true;

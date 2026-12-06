@@ -80,7 +80,7 @@ if (browser.contextMenus) {
 			browser.tabs.create({
 				url: browser.runtime.getURL('common/log/viewer.html')
 			});
-  // USAGEOS-HOOK:bg-no-donate-handler
+		}  // USAGEOS-HOOK:bg-no-donate-handler
 	});
 }
 
