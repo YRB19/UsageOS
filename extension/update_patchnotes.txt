@@ -1,3 +1,2 @@
-The line under the message box now says which limit its projection is about: "Weekly: 22% (On track)", or "Weekly: 81% (Runs out in 1d 3h)" when you're set to hit your weekly limit before it resets
-Usage bars turn amber when they fill past their pace tick, replacing the "Session: ahead of pace" text. The weekly bar follows Claude's own projection, so it always agrees with the line under the message box
-On phones the line keeps to its own limit, and only adds the weekly projection to warn that it's running out
+Fixed "Cached for", length and cost sometimes not updating after a reply: if the connection to claude.ai dropped mid-reply, the old numbers could stick around for up to an hour, even after a reload
+Changing the effort level in a chat correctly shows it as no longer cached again, with the right cost for the next message
