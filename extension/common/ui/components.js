@@ -704,8 +704,9 @@ function createClaudeSearchableSelect(options, selectedValue = '', onChange = nu
 	display.appendChild(chevron);
 
 	const dropdown = document.createElement('div');
-	dropdown.style.cssText = 'position:fixed; z-index:100; display:none; border:1px solid; border-radius:0.375rem; overflow:hidden;';
-	dropdown.className = 'bg-bg-200 border-border-300';
+	// A popup: opaque popover surface (bg-000), not the translucent field fill (bg-200) the inputs use.
+	dropdown.style.cssText = 'position:fixed; z-index:100; display:none; border:1px solid; border-radius:0.375rem; overflow:hidden; box-shadow:var(--cds-shadow-popover, 0 8px 24px rgba(0,0,0,0.3));';
+	dropdown.className = 'bg-bg-000 border-border-300';
 
 	const searchInput = document.createElement('input');
 	searchInput.type = 'text';
@@ -959,7 +960,8 @@ function createClaudeToggle(labelText = '', checked = false, onChange = null) {
 	thumb.style.transform = checked ? 'translateX(16px)' : 'translateX(0)';
 
 	const updateTrackColor = (on) => {
-		track.style.backgroundColor = on ? '#2c84db' : '';
+		// claude.ai's own switch colors; the legacy ones where the CDS tokens don't exist.
+		track.style.backgroundColor = on ? 'var(--cds-fill-accent, #2c84db)' : 'var(--cds-switch-track, hsl(var(--bg-500)))';
 	};
 	updateTrackColor(checked);
 
@@ -1036,12 +1038,12 @@ function createClaudeSlider(label, defaultValue = 100, options = {}) {
 	// Filled track (progress)
 	const fillTrack = document.createElement('div');
 	fillTrack.className = 'absolute left-0 top-0 h-full rounded-lg pointer-events-none';
-	fillTrack.style.backgroundColor = '#2c84db';
+	fillTrack.style.backgroundColor = 'var(--cds-fill-accent, #2c84db)';
 
 	// Thumb
 	const thumb = document.createElement('div');
 	thumb.className = 'absolute top-1/2 w-5 h-5 rounded-full border-2 border-white shadow-md cursor-grab active:cursor-grabbing';
-	thumb.style.backgroundColor = '#2c84db';
+	thumb.style.backgroundColor = 'var(--cds-fill-accent, #2c84db)';
 	thumb.style.transform = 'translate(-50%, -50%)';
 	thumb.style.transition = 'none';
 
