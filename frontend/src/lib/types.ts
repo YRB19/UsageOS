@@ -1,3 +1,10 @@
+export interface UsageLimit {
+  limit_type: string;
+  usage_pct: number | null;
+  resets_at: string | null;
+  updated_at: string | null;
+}
+
 export interface Account {
   id: string;
   provider: string;
@@ -10,26 +17,14 @@ export interface Account {
   avatar_url: string | null;
   note: string | null;
   created_at: string;
-}
-
-export interface UsageLimit {
-  limit_type: string;
-  usage_pct: number;
-  resets_at: string | null;
-  updated_at: string;
-}
-
-export interface AccountWithUsage extends Account {
   limits: UsageLimit[];
+  last_synced_at: string | null;
 }
 
 export interface SyncEvent {
   id: string;
-  org_id: string;
-  email: string | null;
-  subscription_tier: string | null;
-  limits: Record<string, { usage_pct: number | null; resets_at: string | null } | null>;
   timestamp: string;
+  limits: Record<string, { usage_pct: number | null; resets_at: string | null } | null | undefined>;
 }
 
 export interface NoteResponse {
@@ -37,27 +32,31 @@ export interface NoteResponse {
   updated_at: string | null;
 }
 
-export interface MaintenanceNoteResponse {
-  content: string;
-  updated_at: string | null;
+export interface Preferences {
+  notify_minutes_before: number;
+  notify_session: boolean;
+  notify_weekly: boolean;
+  default_telegram_chat_id: string;
 }
 
-export const LIMIT_LABELS: Record<string, string> = {
-  session: 'Session',
-  weekly: 'Weekly',
-  sonnet_weekly: 'Sonnet Weekly',
-  opus_weekly: 'Opus Weekly',
-};
+export interface AlertItem {
+  id: string;
+  account_id: string;
+  account_name: string;
+  account_color: string;
+  limit_type: string;
+  notification_type: 'pre_reset' | 'reset' | string;
+  resets_at: string;
+  notified_at: string;
+  minutes_before: number;
+}
 
-export const LIMIT_ORDER: string[] = ['session', 'weekly', 'sonnet_weekly', 'opus_weekly'];
+export interface AlertStats {
+  last_24h: number;
+  last_30d: number;
+}
 
-export const PRESET_COLORS = [
-  '#ff8906',
-  '#f25f4c',
-  '#e53170',
-  '#6366f1',
-  '#8b5cf6',
-  '#22c55e',
-  '#06b6d4',
-  '#eab308',
-];
+export interface ActivityResponse {
+  buckets: { hour: string; count: number }[];
+  last_sync_at: string | null;
+}

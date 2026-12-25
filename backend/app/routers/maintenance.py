@@ -2,12 +2,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timezone
 from app.database import get_sync_db
-from app.auth import verify_api_key
+from app.auth import require_dashboard_auth
 from app.config import settings
 
-router = APIRouter(prefix="/api/v1/maintenance", tags=["maintenance"])
+router = APIRouter(
+    prefix="/api/v1/maintenance",
+    tags=["maintenance"],
+    dependencies=[Depends(require_dashboard_auth)],
+)
 
 class MaintenanceNoteOut(BaseModel):
     content: str
@@ -29,9 +33,9 @@ async def get_maintenance_note(db: Session = Depends(get_sync_db)):
         return {"content": note[0], "updated_at": note[1]}
     return {"content": "", "updated_at": None}
 
-@router.put("/note", response_model=MaintenanceNoteOut, dependencies=[Depends(verify_api_key)])
+@router.put("/note", response_model=MaintenanceNoteOut)
 async def put_maintenance_note(body: MaintenanceNoteIn, db: Session = Depends(get_sync_db)):
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     result = db.execute(
         text("""
         INSERT INTO settings (key, value, updated_at) VALUES (:key, :value, :updated_at)

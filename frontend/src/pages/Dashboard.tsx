@@ -1,145 +1,131 @@
-import { useEffect, useState, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Activity, ChevronRight } from 'lucide-react';
-import { getAccounts } from '../lib/api';
-import { Header } from '../components/Header';
-import { AccountCard } from '../components/AccountCard';
-import { Avatar } from '../components/Avatar';
-import { MaintenanceNotes } from '../components/MaintenanceNotes';
-import { summarizeAccount } from '../lib/utils';
-import type { AccountWithUsage } from '../lib/types';
-import { useNavigate } from 'react-router-dom';
+import { useMemo } from 'react';
+import * as Dropdown from '@radix-ui/react-dropdown-menu';
+import { ArrowUpDown, Check, ChevronDown, RefreshCw, ServerCrash } from 'lucide-react';
+import { useAccounts, usePreferences } from '../lib/queries';
+import { useNow } from '../lib/hooks';
+import { useSortKey } from '../lib/sort';
+import { accountView, sortViews, SORT_LABELS, upcomingResets, type SortKey } from '../lib/usage';
+import { formatReset, formatSpan } from '../lib/utils';
+import { AccountCard, AccountCardSkeleton } from '../components/AccountCard';
+import { MaintenanceNote } from '../components/MaintenanceNote';
+import { SyncHealthCard, UpcomingResets } from '../components/SidePanels';
+import { Button, Card } from '../components/ui';
 
-function WaitingList({ accounts, onNavigate }: { accounts: AccountWithUsage[]; onNavigate: (id: string) => void }) {
+function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
   return (
-    <div className="bg-card rounded-[20px] p-4 border border-black/[0.02] dark:border-white/[0.06] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
-      <h2 className="text-[13px] font-semibold text-foreground px-1 pb-2">
-        Waiting for first sync ({accounts.length})
-      </h2>
-      <ul className="divide-y divide-border/40">
-        {accounts.map((a) => {
-          const name = a.nickname || a.email || 'Unknown';
-          return (
-            <li key={a.id}>
-              <button
-                onClick={() => onNavigate(a.id)}
-                className="w-full flex items-center gap-3 px-1 py-2.5 text-left rounded-[10px] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] transition-colors duration-150"
-              >
-                <Avatar name={name} gray size={34} avatarUrl={a.avatar_url} />
-                <span className="text-[14px] text-foreground min-w-0 truncate">{name}</span>
-                {a.email && (
-                  <span className="text-[13px] text-muted min-w-0 truncate">{a.email}</span>
-                )}
-                <ChevronRight className="w-4 h-4 text-muted/60 ml-auto flex-shrink-0" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>
+        <button className="inline-flex h-10 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-surface px-3 text-sm text-ink ring-1 ring-inset ring-line transition hover:bg-tile">
+          <ArrowUpDown size={14} className="text-ink2" />
+          {SORT_LABELS[value]}
+          <ChevronDown size={14} className="text-ink3" />
+        </button>
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-[170px] animate-pop-in rounded-xl border border-line bg-surface p-1 shadow-pop"
+        >
+          {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+            <Dropdown.Item
+              key={k}
+              onSelect={() => onChange(k)}
+              className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-tile"
+            >
+              {SORT_LABELS[k]}
+              {k === value && <Check size={14} className="text-ok" />}
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
   );
 }
 
 export default function Dashboard() {
-  const [accounts, setAccounts] = useState<AccountWithUsage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
+  const { data, isPending, isError, refetch, isFetching, dataUpdatedAt } = useAccounts();
+  const { data: prefs } = usePreferences();
+  const now = useNow();
+  const [sort, setSort] = useSortKey();
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getAccounts();
-      setAccounts(data || []);
-    } catch (err) {
-      setError('Failed to load dashboard data');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const views = useMemo(() => (data ?? []).map((a) => accountView(a, now)), [data, now]);
+  const sorted = useMemo(() => sortViews(views, sort), [views, sort]);
+  const staleCount = views.filter((v) => v.stale).length;
+  const upcoming = useMemo(() => upcomingResets(views, now), [views, now]);
+  const nextReset = upcoming[0]?.limit.resetsAt;
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 30000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
-
-  const handleAccountClick = (id: string) => {
-    navigate(`/account/${id}`);
-  };
-
-  const synced = accounts.filter((a) => a.limits.length > 0);
-  const waiting = accounts.filter((a) => a.limits.length === 0);
-  const sorted = [...synced].sort((a, b) => {
-    const sa = summarizeAccount(a);
-    const sb = summarizeAccount(b);
-    if (sa.atLimit !== sb.atLimit) return sa.atLimit ? -1 : 1;
-    return sb.pct - sa.pct;
-  });
+  const noServer = isError && !data;
 
   return (
-    <div className="min-h-screen">
-      <div className="mx-auto max-w-[1500px] px-4 sm:px-6 lg:px-8 pt-10 pb-16">
-        <Header loading={loading} accountCount={accounts.length} onRefresh={fetchData} />
-
-        <main className="mt-8">
-          <AnimatePresence>
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.3 }}
-                className="mb-8 rounded-[10px] p-4 flex items-center gap-3 border border-accent-highlight/20 bg-accent-highlight/10"
-              >
-                <Activity className="h-4 w-4 text-accent-highlight flex-shrink-0" />
-                <span className="text-[13px] text-accent-highlight flex-1">{error}</span>
-                <button
-                  onClick={fetchData}
-                  className="text-[12px] text-accent-highlight/80 hover:text-accent-highlight transition-colors"
-                >
-                  Retry
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <div className="flex flex-col lg:flex-row items-start gap-6">
-            <div className="flex-1 min-w-0 space-y-6">
-              {loading && accounts.length === 0 ? (
-                <div className="flex items-center justify-center py-24">
-                  <div className="w-8 h-8 border-2 border-border/50 border-t-accent-primary rounded-full animate-spin" />
-                </div>
-              ) : (
+    <div>
+      <div className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[28px] font-semibold leading-tight tracking-tight">Accounts</h1>
+          {data && (
+            <p className="mt-1 text-sm text-ink2">
+              {views.length} tracked
+              {staleCount > 0 && ` · ${staleCount} stale`}
+              {nextReset != null && (
                 <>
-                  {sorted.length === 0 ? (
-                    <p className="text-[15px] text-muted py-14 px-1">Waiting for your first sync</p>
-                  ) : (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4">
-                      {sorted.map((account) => (
-                        <AccountCard
-                          key={account.id}
-                          account={account}
-                          onNavigate={handleAccountClick}
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  {waiting.length > 0 && (
-                    <WaitingList accounts={waiting} onNavigate={handleAccountClick} />
-                  )}
+                  {' '}· next reset in <span className="tnum font-mono text-ink">{formatReset(nextReset - now)}</span>
                 </>
               )}
-            </div>
+            </p>
+          )}
+        </div>
+        {views.length > 1 && <SortMenu value={sort} onChange={setSort} />}
+      </div>
 
-            <aside className="w-full lg:w-80 flex-shrink-0">
-              <MaintenanceNotes />
-            </aside>
+      {isError && data && (
+        <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+          <span>Can't reach the server. Showing the last data from {formatSpan(now - dataUpdatedAt)} ago.</span>
+          <button onClick={() => refetch()} className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+            <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Retry
+          </button>
+        </div>
+      )}
+
+      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <aside className="order-1 space-y-5 lg:order-2">
+          <MaintenanceNote />
+          <div className="hidden space-y-5 lg:block">
+            <UpcomingResets items={upcoming} prefs={prefs} now={now} />
+            <SyncHealthCard views={views} now={now} />
           </div>
-        </main>
+        </aside>
+
+        <div className="order-2 min-w-0 lg:order-1">
+          {isPending ? (
+            <div className="grid gap-5 md:grid-cols-2" aria-busy>
+              {[0, 1, 2, 3].map((i) => (
+                <AccountCardSkeleton key={i} />
+              ))}
+            </div>
+          ) : noServer ? (
+            <Card className="flex flex-col items-center px-6 py-14 text-center">
+              <ServerCrash size={28} className="text-ink3" />
+              <h2 className="mt-4 text-lg font-semibold">Can't reach the server</h2>
+              <p className="mt-1 max-w-sm text-sm text-ink2">Check that the UsageOS containers are running, then try again.</p>
+              <Button className="mt-5" onClick={() => refetch()} loading={isFetching}>
+                Try again
+              </Button>
+            </Card>
+          ) : views.length === 0 ? (
+            <Card className="px-6 py-14 text-center">
+              <h2 className="text-lg font-semibold">No accounts yet</h2>
+              <p className="mx-auto mt-2 max-w-sm text-sm text-ink2">
+                Install the UsageOS extension, open claude.ai and send a message. Each account appears here as soon as it reports its usage.
+              </p>
+            </Card>
+          ) : (
+            <div className="grid items-start gap-5 md:grid-cols-2">
+              {sorted.map((v) => (
+                <AccountCard key={v.account.id} view={v} prefs={prefs} now={now} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

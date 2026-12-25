@@ -1,125 +1,171 @@
-import { motion } from 'framer-motion';
-import { ChevronRight, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Calendar, Hourglass, History, Send } from 'lucide-react';
+import { alertPlan, type AccountView, type LimitView } from '../lib/usage';
+import type { Preferences } from '../lib/types';
+import { cn, formatAgo, formatDayTime, formatHM, formatReset, formatSpan } from '../lib/utils';
 import { Avatar } from './Avatar';
-import { Ring } from './Ring';
-import { summarizeAccount, usageColor } from '../lib/utils';
-import type { AccountWithUsage } from '../lib/types';
+import { Badge } from './ui';
+import { ProgressBar, SegmentedBar } from './Meter';
+import { ColorPopover, NotePopover, TelegramPopover } from './CardPopovers';
+import { EditableNickname } from './EditableNickname';
 
-interface AccountCardProps {
-  account: AccountWithUsage;
-  onNavigate?: (id: string) => void;
+interface Props {
+  view: AccountView;
+  prefs?: Preferences;
+  now: number;
 }
 
-export function AccountCard({ account, onNavigate }: AccountCardProps) {
-  const s = summarizeAccount(account);
-  const color = usageColor(s.pct);
-  const displayName = account.nickname || account.email || 'Unknown';
-  const note = account.note?.trim() || null;
-  const stale = s.stale;
-  const ringColor = stale ? '#8E8E93' : color;
+function pctClass(v: LimitView, stale: boolean) {
+  if (stale) return 'text-ink2';
+  return v.pct >= 80 ? 'text-danger' : 'text-ink';
+}
+
+function FlagBadge({ v }: { v: LimitView }) {
+  if (v.flag === 'limit') return <Badge tone="neutral" className="bg-ink text-canvas ring-0">Limit reached</Badge>;
+  if (v.flag === 'near') return <Badge tone="danger">Near limit</Badge>;
+  return null;
+}
+
+function ResetLine({ v, kind, view, prefs, now }: { v: LimitView; kind: 'session' | 'weekly'; view: AccountView; prefs?: Preferences; now: number }) {
+  const plan = alertPlan(v, view.account, prefs, now);
+  const imminent = plan.reason === 'scheduled' && plan.at != null && plan.at - now <= 3600_000;
+  const label = v.estimated ? 'Est. reset in' : 'Resets in';
+  return (
+    <div className="mt-2 flex items-center justify-between gap-3 text-xs text-ink3">
+      <span className="tnum">
+        {label} <span className="font-mono text-ink2">{formatReset(v.resetsAt - now)}</span>
+      </span>
+      {imminent ? (
+        <span className="inline-flex items-center gap-1 text-info">
+          <Send size={11} /> Alert in <span className="font-mono">{formatReset(plan.at! - now)}</span>
+        </span>
+      ) : plan.reason === 'sent' && kind === 'session' && v.resetsAt - now < 3600_000 ? (
+        <span className="inline-flex items-center gap-1 text-info">
+          <Send size={11} /> Alert sent
+        </span>
+      ) : (
+        <span className="font-mono">{kind === 'session' ? `at ${formatHM(v.resetsAt)}` : formatDayTime(v.resetsAt)}</span>
+      )}
+    </div>
+  );
+}
+
+export function AccountCard({ view, prefs, now }: Props) {
+  const { account: a, session, weekly, stale, waiting, syncAge } = view;
+  const color = a.color;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }}
-      onClick={() => onNavigate?.(account.id)}
-      className="group cursor-pointer bg-card rounded-[20px] p-5 border border-black/[0.02] dark:border-white/[0.06] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(0,0,0,0.08)] transition-all duration-200"
-    >
-      <div className="flex items-start gap-3">
-        <Avatar name={displayName} color={account.color} avatarUrl={account.avatar_url} size={40} />
-        <div className="flex-1 min-w-0 pt-0.5">
-          <div className="flex items-center gap-1 min-w-0">
-            <span className="text-[15px] font-semibold text-foreground truncate">{displayName}</span>
-            <ChevronRight className="w-4 h-4 text-muted/60 flex-shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
-          </div>
-          {account.email && (
-            <p className="text-[12px] text-muted mt-0.5 break-all">{account.email}</p>
-          )}
-        </div>
-        {!stale && (
-          <span className="text-[13px] font-medium whitespace-nowrap" style={{ color }}>
-            {s.atLimit ? 'At limit' : 'Available'}
-          </span>
-        )}
-      </div>
-
-      <div className="flex items-center gap-4 mt-5">
-        <Ring
-          pct={s.pct}
-          color={ringColor}
-          size={64}
-          stroke={7.5}
-          dim={stale}
-          icon={<Zap className="w-4 h-4 text-muted/60" />}
-        />
-        <div className="min-w-0 flex-1">
-          <div
-            className={`font-mono text-[30px] font-semibold leading-none tabular-nums ${
-              stale ? 'text-muted' : ''
-            }`}
-            style={stale ? undefined : { color }}
-          >
-            {Math.round(s.pct)}%
-          </div>
-          {s.sessionActive && s.resetText ? (
-            <p className="text-[12px] text-muted mt-2 whitespace-nowrap">
-              Resets in <span className="text-foreground/80">{s.resetText}</span>
-            </p>
-          ) : (
-            <p className="text-[12px] text-muted mt-2 whitespace-nowrap">No active session</p>
-          )}
-        </div>
-        {note && (
-          <div className="w-32 flex-shrink-0">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-              Note
-            </div>
-            <p className="text-[11px] text-muted truncate mt-0.5">{note}</p>
-          </div>
-        )}
-      </div>
-
-      {s.weeklyPct !== null && (
-        <div className="mt-5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[12px] text-muted">Weekly</span>
-            <span
-              className="text-[12px] font-medium tabular-nums"
-              style={{ color: stale ? '#8E8E93' : usageColor(s.weeklyPct) }}
-            >
-              {Math.round(s.weeklyPct)}%
-            </span>
-          </div>
-          <div className="relative h-1.5 rounded-full bg-border/50 mt-1.5">
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{
-                width: `${Math.min(s.weeklyPct, 100)}%`,
-                backgroundColor: stale ? '#8E8E93' : usageColor(s.weeklyPct),
-              }}
-            />
-            <span
-              className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full transition-all duration-500"
-              style={{
-                left: `calc(${Math.min(s.weeklyPct, 100)}% - 4px)`,
-                backgroundColor: stale ? '#8E8E93' : usageColor(s.weeklyPct),
-                boxShadow: '0 0 0 2px rgb(var(--card))',
-              }}
-            />
-          </div>
-        </div>
+    <article
+      className={cn(
+        'relative flex flex-col overflow-hidden rounded-2xl border bg-surface shadow-card',
+        stale ? 'border-dashed border-warn/50' : 'border-line',
       )}
+    >
+      <span className="absolute inset-x-3 top-0 h-[3px] rounded-b-full" style={{ backgroundColor: color, opacity: stale ? 0.5 : 1 }} />
 
-      <div className="flex items-center gap-3 mt-5 pt-4 border-t border-border/40">
-        {s.syncedAgo && (
-          <span className="text-[11px] text-muted whitespace-nowrap">
-            {stale ? 'Last synced' : 'Synced'}{' '}
-            <span>{s.syncedAgo === 'just now' ? 'just now' : s.syncedAgo}</span>{' '}
-            {s.syncedAgo === 'just now' ? '' : 'ago'}
-          </span>
+      <div className="flex-1 p-4 pt-5 sm:p-5 sm:pt-6">
+        <header className="flex items-start gap-3">
+          <Link to={`/account/${a.id}`} aria-label={`Open ${view.name}`} className="flex-shrink-0 p-0.5">
+            <Avatar name={view.name} color={color} avatarUrl={a.avatar_url} size={40} muted={stale} />
+          </Link>
+          <div className="min-w-0 flex-1 pt-0.5">
+            <EditableNickname account={a} variant="card" />
+            <p className="mt-0.5 truncate font-mono text-[12px] text-ink2">{a.email ?? 'Unknown'}</p>
+          </div>
+          <div className="-mr-1 flex flex-shrink-0 items-center gap-0.5">
+            <ColorPopover account={a} />
+            <TelegramPopover account={a} />
+          </div>
+        </header>
+
+        {stale && (
+          <div className="mt-4 flex gap-2.5 rounded-xl bg-warn-soft p-3 text-[13px] leading-snug text-warn">
+            <History size={15} className="mt-0.5 flex-shrink-0" />
+            <p>
+              <span className="font-medium">Stale — no sync for {formatSpan(syncAge ?? 0)}.</span> Values below are the last known and may be outdated. Open
+              claude.ai on this account to refresh.
+            </p>
+          </div>
+        )}
+
+        {waiting ? (
+          <div className="mt-4 rounded-xl bg-tile p-4 text-[13px] text-ink2">Waiting for the first usage report. Send a message on claude.ai with this account.</div>
+        ) : (
+          <div className={cn('mt-5 space-y-5', stale && 'opacity-75')}>
+            {session && (
+              <section aria-label="5-hour session">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink2">
+                    <Hourglass size={12} /> 5-hour session
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <FlagBadge v={session} />
+                    <span className={cn('font-semibold tnum text-[15px]', pctClass(session, stale))}>{Math.round(session.pct)}%</span>
+                  </span>
+                </div>
+                <ProgressBar pct={session.pct} color={color} className="mt-2.5" dim={stale} />
+                <ResetLine v={session} kind="session" view={view} prefs={prefs} now={now} />
+              </section>
+            )}
+            {weekly && (
+              <section aria-label="Weekly limit">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink2">
+                    <Calendar size={12} /> Weekly · 7-day
+                  </span>
+                  <span className={cn('font-semibold tnum text-[15px]', pctClass(weekly, stale))}>{Math.round(weekly.pct)}%</span>
+                </div>
+                <div className="mt-2.5">
+                  <SegmentedBar pct={weekly.pct} color={color} dim={stale} />
+                </div>
+                <ResetLine v={weekly} kind="weekly" view={view} prefs={prefs} now={now} />
+              </section>
+            )}
+          </div>
         )}
       </div>
-    </motion.div>
+
+      <footer className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 sm:px-5">
+        <span className={cn('inline-flex items-center gap-1.5 text-xs', stale ? 'text-warn' : 'text-ink2')}>
+          <span className={cn('h-1.5 w-1.5 rounded-full', stale ? 'bg-warn' : syncAge != null ? 'bg-ok' : 'bg-ink3')} />
+          {syncAge == null ? 'Not synced yet' : stale ? `Last synced ${formatSpan(syncAge)} ago` : `Synced ${formatAgo(syncAge)}`}
+        </span>
+        <div className="-mr-2 flex items-center gap-1">
+          <NotePopover account={a} />
+          <Link
+            to={`/account/${a.id}`}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] font-medium text-ink transition hover:bg-tile"
+          >
+            Details <ArrowRight size={13} />
+          </Link>
+        </div>
+      </footer>
+    </article>
+  );
+}
+
+export function AccountCardSkeleton() {
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+      <div className="flex items-center gap-3">
+        <div className="h-10 w-10 animate-pulse-dot rounded-full bg-track" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3.5 w-1/3 animate-pulse-dot rounded bg-track" />
+          <div className="h-3 w-1/2 animate-pulse-dot rounded bg-track" />
+        </div>
+      </div>
+      <div className="mt-6 space-y-5">
+        {[0, 1].map((i) => (
+          <div key={i} className="space-y-2.5">
+            <div className="flex justify-between">
+              <div className="h-3 w-24 animate-pulse-dot rounded bg-track" />
+              <div className="h-3 w-8 animate-pulse-dot rounded bg-track" />
+            </div>
+            <div className="h-1.5 w-full animate-pulse-dot rounded-full bg-track" />
+            <div className="h-3 w-1/3 animate-pulse-dot rounded bg-track" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

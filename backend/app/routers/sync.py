@@ -4,6 +4,7 @@ from app.database import get_sync_db
 from app.models import Account, SyncEvent
 from app.schemas import SyncPayload, SyncResponse, SyncEventOut, HealthResponse
 from app.auth import verify_api_key
+from app.preferences import get_preferences
 from datetime import datetime
 from uuid import UUID
 
@@ -17,11 +18,13 @@ async def health_check():
 async def sync_usage(payload: SyncPayload, db: Session = Depends(get_sync_db)):
     account = db.query(Account).filter(Account.org_id == payload.org_id).first()
     if not account:
+        default_chat = get_preferences(db)["default_telegram_chat_id"] or None
         account = Account(
             provider=payload.provider,
             email=payload.email,
             org_id=payload.org_id,
-            subscription_tier=payload.subscription_tier
+            subscription_tier=payload.subscription_tier,
+            telegram_chat_id=default_chat,
         )
         db.add(account)
         db.flush()

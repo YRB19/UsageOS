@@ -1,96 +1,71 @@
-import { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
-import { patchAccount } from '../lib/api';
+import { toast } from 'sonner';
+import { useUpdateAccount } from '../lib/queries';
+import { accountName, cn } from '../lib/utils';
+import type { Account } from '../lib/types';
 
-interface EditableNicknameProps {
-  accountId: string;
-  nickname: string | null;
-  email: string | null;
-  onUpdated: (nickname: string | null) => void;
-}
-
-export function EditableNickname({
-  accountId,
-  nickname,
-  email,
-  onUpdated,
-}: EditableNicknameProps) {
+export function EditableNickname({ account, variant }: { account: Account; variant: 'card' | 'detail' }) {
+  const update = useUpdateAccount();
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(nickname || '');
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
+  const cancelled = useRef(false);
 
-  useEffect(() => {
-    if (editing) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [editing]);
-
-  const save = async () => {
-    setEditing(false);
-    const trimmed = value.trim();
-    const newVal = trimmed || null;
-    if (newVal === nickname) return;
-    try {
-      await patchAccount(accountId, { nickname: newVal });
-      onUpdated(newVal);
-    } catch {
-      setValue(nickname || '');
-    }
+  const start = () => {
+    cancelled.current = false;
+    setDraft(account.nickname ?? '');
+    setEditing(true);
   };
 
-  const displayName = nickname || email || 'Unknown';
+  const commit = () => {
+    setEditing(false);
+    if (cancelled.current) return;
+    const next = draft.trim();
+    if (next === (account.nickname ?? '')) return;
+    update.mutate({ id: account.id, patch: { nickname: next } }, { onError: () => toast.error("Couldn't save the nickname") });
+  };
 
-  return (
-    <div className="min-w-0 flex-1">
-      <AnimatePresence mode="wait">
-        {editing ? (
-          <motion.input
-            key="input"
-            initial={{ opacity: 0, y: 2 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -2 }}
-            transition={{ duration: 0.15 }}
-            ref={inputRef}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onBlur={save}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') save();
-              if (e.key === 'Escape') {
-                setValue(nickname || '');
-                setEditing(false);
-              }
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full bg-transparent border-b border-accent-primary/50 text-foreground text-sm font-semibold outline-none px-0 py-0.5"
-            placeholder="Nickname..."
-          />
-        ) : (
-          <motion.button
-            key="display"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditing(true);
-            }}
-            className="group/nick flex items-center gap-1.5 text-left min-w-0 cursor-text"
-          >
-            <span className="text-sm font-semibold text-foreground truncate group-hover/nick:text-accent-primary transition-colors duration-200">
-              {displayName}
-            </span>
-            <Pencil className="w-2.5 h-2.5 text-muted/30 group-hover/nick:text-muted/70 transition-colors duration-200 flex-shrink-0" />
-          </motion.button>
+  const big = variant === 'detail';
+  const textClass = big ? 'text-[26px] sm:text-[28px] font-semibold tracking-tight' : 'text-[15px] font-semibold';
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        maxLength={60}
+        placeholder="Nickname"
+        aria-label="Nickname"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            cancelled.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+        className={cn(
+          'w-full rounded-md bg-tile px-2 -mx-2 text-ink ring-2 ring-accent focus:outline-none',
+          textClass,
+          big ? 'h-11' : 'h-7',
         )}
-      </AnimatePresence>
+      />
+    );
+  }
 
-      {nickname && email && email !== nickname && (
-        <p className="text-[11px] text-muted/50 truncate mt-0.5">{email}</p>
-      )}
-    </div>
+  const hasNick = !!account.nickname?.trim();
+  return (
+    <button
+      type="button"
+      onClick={start}
+      title="Edit nickname"
+      className={cn('group -mx-1 inline-flex max-w-full items-center gap-2 rounded-md px-1 text-left hover:bg-tile', textClass)}
+    >
+      <span className={cn('truncate', !hasNick && (big ? 'text-ink' : 'font-normal text-ink3'))}>
+        {hasNick || big ? accountName(account) : '+ Add nickname'}
+      </span>
+      <Pencil size={big ? 15 : 12} className={cn('flex-shrink-0 text-ink3', big ? 'opacity-70' : 'opacity-0 group-hover:opacity-100')} />
+    </button>
   );
 }

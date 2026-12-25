@@ -3,13 +3,20 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
+import re
+import time
 from app.database import get_sync_db
 from app.models import Account, SyncEvent, AccountNote
 from app.schemas import AccountOut, AccountPatch, NoteOut, NoteIn, SyncEventOut, AccountWithUsage
-from app.auth import verify_api_key
+from app.auth import require_dashboard_auth
 from app.config import settings
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_dashboard_auth)])
+# Avatar images are loaded by <img> tags, which cannot send auth headers.
+# They are served from this router without auth; the URL contains an unguessable account UUID.
+public_router = APIRouter()
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 AVATAR_DIR = Path("/app/uploads/avatars")
 ALLOWED_TYPES = {"image/png", "image/jpeg", "image/webp"}
@@ -17,15 +24,17 @@ MAX_FILE_SIZE = 2 * 1024 * 1024  # 2MB
 EXT_MAP = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 
-def _latest_limits_for(db: Session, account_id: str) -> list[dict]:
+def _latest_limits_for(db: Session, account_id: str) -> tuple[list[dict], Optional[datetime]]:
     latest = (
         db.query(SyncEvent)
         .filter(SyncEvent.account_id == account_id)
         .order_by(SyncEvent.timestamp.desc())
         .first()
     )
-    if not latest or not latest.limits:
-        return []
+    if not latest:
+        return [], None
+    if not latest.limits:
+        return [], latest.timestamp
 
     result = []
     for limit_type, data in latest.limits.items():
@@ -37,7 +46,7 @@ def _latest_limits_for(db: Session, account_id: str) -> list[dict]:
             "resets_at": data.get("resets_at"),
             "updated_at": latest.timestamp.isoformat() if latest.timestamp else None,
         })
-    return result
+    return result, latest.timestamp
 
 
 @router.get("", response_model=list[AccountWithUsage])
@@ -46,9 +55,11 @@ async def list_accounts(db: Session = Depends(get_sync_db)):
     result = []
     for a in accounts:
         note = db.query(AccountNote).filter(AccountNote.account_id == a.id).first()
+        limits, last_synced_at = _latest_limits_for(db, a.id)
         result.append({
             **{c.name: getattr(a, c.name) for c in a.__table__.columns},
-            "limits": _latest_limits_for(db, a.id),
+            "limits": limits,
+            "last_synced_at": last_synced_at,
             "note": note.content if note else "",
         })
     return result
@@ -67,24 +78,35 @@ async def update_account(account_id: str, patch: AccountPatch, db: Session = Dep
     account = db.query(Account).filter(Account.id == account_id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    if patch.nickname is not None:
-        account.nickname = patch.nickname
-    if patch.color is not None:
+    sent = patch.model_fields_set
+    if "nickname" in sent:
+        account.nickname = (patch.nickname or "").strip() or None
+    if "color" in sent and patch.color is not None:
+        if not HEX_COLOR.match(patch.color):
+            raise HTTPException(status_code=422, detail="Color must be a hex value like #5b8a6b")
         account.color = patch.color
-    if patch.telegram_chat_id is not None:
-        account.telegram_chat_id = patch.telegram_chat_id
+    if "telegram_chat_id" in sent:
+        account.telegram_chat_id = (patch.telegram_chat_id or "").strip() or None
     db.commit()
     db.refresh(account)
     return account
 
 
 @router.get("/{account_id}/sync-history", response_model=list[SyncEventOut])
-async def get_account_sync_history(account_id: str, limit: int = 50, db: Session = Depends(get_sync_db)):
+async def get_account_sync_history(
+    account_id: str,
+    limit: int = 50,
+    since: Optional[datetime] = None,
+    db: Session = Depends(get_sync_db),
+):
     account = db.query(Account).filter(Account.id == account_id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     
-    query = db.query(SyncEvent).filter(SyncEvent.account_id == account_id).order_by(SyncEvent.timestamp.asc())
+    query = db.query(SyncEvent).filter(SyncEvent.account_id == account_id)
+    if since is not None:
+        query = query.filter(SyncEvent.timestamp >= since)
+    query = query.order_by(SyncEvent.timestamp.asc())
     if limit > 0:
         query = query.limit(limit)
     events = query.all()
@@ -141,14 +163,14 @@ async def upload_avatar(account_id: str, file: UploadFile = File(...), db: Sessi
 
     filepath.write_bytes(content)
 
-    avatar_url = f"/api/v1/accounts/{account_id}/avatar"
+    avatar_url = f"/api/v1/accounts/{account_id}/avatar?v={int(time.time())}"
     account.avatar_url = avatar_url
     db.commit()
     db.refresh(account)
     return account
 
 
-@router.get("/{account_id}/avatar")
+@public_router.get("/{account_id}/avatar")
 async def get_avatar(account_id: str):
     account_path = None
     for ext in EXT_MAP.values():
@@ -170,5 +192,5 @@ async def get_avatar(account_id: str):
     return FileResponse(
         path=str(account_path),
         media_type=content_type,
-        headers={"Cache-Control": "public, max-age=300"}
+        headers={"Cache-Control": "public, max-age=86400"}
     )

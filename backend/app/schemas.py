@@ -65,6 +65,7 @@ class AccountWithUsage(BaseModel):
     note: Optional[str] = None
     created_at: datetime
     limits: list[dict] = []
+    last_synced_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 class AccountPatch(BaseModel):
