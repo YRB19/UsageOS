@@ -1,36 +1,41 @@
+import { useEffect, useState } from 'react';
+import { initials, withAlpha } from '../lib/utils';
+
 interface AvatarProps {
   name: string;
-  color?: string;
+  color: string;
   avatarUrl?: string | null;
   size?: number;
-  gray?: boolean;
+  muted?: boolean;
 }
 
-export function Avatar({ name, color, avatarUrl, size = 40, gray = false }: AvatarProps) {
-  const boxStyle = { width: size, height: size };
-
-  if (avatarUrl) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={name}
-        className="rounded-[12px] object-cover flex-shrink-0"
-        style={boxStyle}
-      />
-    );
-  }
+/** Round avatar with a ring in the account colour. Falls back to initials if the image is missing. */
+export function Avatar({ name, color, avatarUrl, size = 44, muted = false }: AvatarProps) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [avatarUrl]);
+  const showImage = !!avatarUrl && !failed;
+  const ring = Math.max(2, Math.round(size / 24));
 
   return (
-    <div
-      aria-hidden
-      className="rounded-[12px] flex items-center justify-center text-white font-medium flex-shrink-0"
+    <span
+      className="relative inline-flex flex-shrink-0 items-center justify-center overflow-hidden rounded-full"
       style={{
-        ...boxStyle,
-        backgroundColor: gray ? '#8E8E93' : color || '#8E8E93',
-        fontSize: Math.round(size * 0.42),
+        width: size,
+        height: size,
+        boxShadow: `0 0 0 ${ring}px ${withAlpha(color, muted ? 0.45 : 0.9)}`,
+        margin: ring,
+        background: withAlpha(color, 0.12),
+        color,
+        fontSize: Math.round(size * 0.34),
+        fontWeight: 600,
+        letterSpacing: '0.02em',
       }}
     >
-      {name?.trim().charAt(0).toUpperCase() || '?'}
-    </div>
+      {showImage ? (
+        <img src={avatarUrl!} alt={name} className="h-full w-full object-cover" onError={() => setFailed(true)} draggable={false} />
+      ) : (
+        <span aria-hidden>{initials(name)}</span>
+      )}
+    </span>
   );
 }

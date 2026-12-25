@@ -79,10 +79,10 @@ authors = ["Your Name <your-email@example.com>"]
 
 **Evidence**:
 ```
-POSTGRES_PASSWORD=server-local-pass-1794569349
-SERVER_API_KEY=5bb17071ab20789f6368aff5b8b7fec0c2dd4cf6ef8d5a747241664dd1dfd4dd
-TELEGRAM_BOT_TOKEN=your-telegram-bot-token
-DASHBOARD_PASSWORD=local-dashboard-pass
+POSTGRES_PASSWORD=<redacted-postgres-password>
+SERVER_API_KEY=<redacted-server-api-key>
+TELEGRAM_BOT_TOKEN=<redacted-telegram-bot-token>
+DASHBOARD_PASSWORD=<redacted-dashboard-password>
 ```
 
 **Risk**: 

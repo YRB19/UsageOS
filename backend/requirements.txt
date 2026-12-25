@@ -1,12 +1,12 @@
 # Single source of truth for runtime dependencies (the Dockerfile installs this file).
-fastapi==0.115.0
-uvicorn[standard]==0.32.0
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
 sqlalchemy==2.0.36
 alembic==1.13.3
 asyncpg==0.29.0
 psycopg2-binary==2.9.10
 pydantic==2.10.3
 pydantic-settings==2.6.1
-python-dotenv==1.0.1
+python-dotenv==1.2.2
 httpx==0.28.0
-python-multipart==0.0.12
+python-multipart==0.0.31
