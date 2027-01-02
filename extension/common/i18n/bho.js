@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['bho'] ??= {}, {
 	"shared.logs.all_sources": "सगरी स्रोत",
 	"shared.logs.copy": "सब कॉपी करीं",
 	"shared.logs.copied": "कॉपी हो गइल!",
+	"shared.logs.copy_debug_info": "डिबग जानकारी कॉपी करीं",
 	"shared.logs.clear": "साफ करीं",
 	"shared.logs.empty": "अबहीं ले कवनो लॉग एंट्री नइखे।",
 	"shared.logs.count": "{total} में से {shown} एंट्री",

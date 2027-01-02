@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['sv'] ??= {}, {
 	"shared.logs.all_sources": "Alla källor",
 	"shared.logs.copy": "Kopiera allt",
 	"shared.logs.copied": "Kopierat!",
+	"shared.logs.copy_debug_info": "Kopiera felsökningsinfo",
 	"shared.logs.clear": "Rensa",
 	"shared.logs.empty": "Inga loggposter än.",
 	"shared.logs.count": "{shown} av {total} poster",

@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['zh-Hant'] ??= {}, {
 	"shared.logs.all_sources": "所有來源",
 	"shared.logs.copy": "全部複製",
 	"shared.logs.copied": "已複製！",
+	"shared.logs.copy_debug_info": "複製除錯資訊",
 	"shared.logs.clear": "清除",
 	"shared.logs.empty": "尚無記錄項目。",
 	"shared.logs.count": "{shown} / {total} 筆項目",

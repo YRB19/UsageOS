@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['de'] ??= {}, {
 	"shared.logs.all_sources": "Alle Quellen",
 	"shared.logs.copy": "Alles kopieren",
 	"shared.logs.copied": "Kopiert!",
+	"shared.logs.copy_debug_info": "Debug-Infos kopieren",
 	"shared.logs.clear": "Leeren",
 	"shared.logs.empty": "Noch keine Einträge.",
 	"shared.logs.count": "{shown} von {total} Einträgen",

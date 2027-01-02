@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ml'] ??= {}, {
 	"shared.logs.all_sources": "എല്ലാ ഉറവിടങ്ങളും",
 	"shared.logs.copy": "എല്ലാം പകർത്തുക",
 	"shared.logs.copied": "പകർത്തി!",
+	"shared.logs.copy_debug_info": "ഡീബഗ് വിവരങ്ങൾ പകർത്തുക",
 	"shared.logs.clear": "മായ്ക്കുക",
 	"shared.logs.empty": "ഇതുവരെ ലോഗ് എൻട്രികളൊന്നുമില്ല.",
 	"shared.logs.count": "{total}-ൽ {shown} എൻട്രികൾ",

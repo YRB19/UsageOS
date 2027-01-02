@@ -1,6 +1,6 @@
 import { CONFIG, RawLog, StoredMap, getStorageValue, sleep } from './utils.js';
 import { tokenCounter, getTextFromContent } from './tokenManagement.js';
-import { UsageData, ConversationData, modelFamilyFromVersion } from '../shared/dataclasses.js';
+import { UsageData, ConversationData, modelFamilyFromVersion, compactionMarker, sessionEventsRequest } from '../shared/dataclasses.js';
 
 // The "Inline visualizations" switch enables the `visualize` MCP server's tools; this is one of
 // them. The id is name-based, the same on every account. An account that never touched the switch
@@ -39,7 +39,7 @@ function sandboxedFiles(messages, trunk, fromIdx, workspaceUpgraded) {
 	// A token is at least one UTF-8 byte, so a file under the cap in bytes is under it in tokens and
 	// skips the tokenizer.
 	const overCap = text => new TextEncoder().encode(text).length * CONFIG.ESTIMATION_MULTIPLIER > WORKSPACE_ATTACHMENT_MAX_TOKENS &&
-		tokenCounter.countTextLocal(text) > WORKSPACE_ATTACHMENT_MAX_TOKENS;
+		tokenCounter.countText(text) > WORKSPACE_ATTACHMENT_MAX_TOKENS;
 	for (let i = fromIdx; i < trunk.length; i++) {
 		const message = trunk[i];
 		if (message.sender !== "human") continue;
@@ -77,12 +77,8 @@ export async function invalidateProfileTokens(orgId) {
 	await Log("Invalidated profile tokens cache for:", orgId);
 }
 
-// A merged-experience compaction divider as the tree shows it: an assistant message with no content
-// whose parent is the turn's reply. (A turn refused as "too long" is also empty, but its parent is
-// the human message.)
-function isCompactionDivider(message, parent) {
-	return message?.sender === "assistant" && !(message.content ?? []).length && parent?.sender === "assistant";
-}
+// A compaction divider that lands on top of a turn's reply (see compactionMarker).
+const isCompactionDivider = (message, parent) => compactionMarker(message, parent) === 'divider';
 
 // The turn the tree ends on: its leaf, or the reply under it when a compaction divider landed on top.
 export function effectiveLeaf(tree) {
@@ -110,6 +106,79 @@ const PROFILE_TOKENS_TTL = 5 * 60 * 1000;
 // has to wake), and how often to look for it.
 const CONTEXT_USAGE_TIMEOUT_MS = 10000;
 const CONTEXT_USAGE_POLL_MS = 250;
+
+// Each workspace-upgraded chat's Claude Code session (cse_...), as the page's timeline names it: no
+// endpoint the background can call does. Kept so later loads don't wait for the timeline.
+const workspaceSessions = new StoredMap("workspaceSessions");
+const WORKSPACE_SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
+// How long a load waits for the timeline to name a session not seen before.
+const WORKSPACE_SESSION_WAIT_MS = 5000;
+
+export async function noteWorkspaceSession(conversationId, sessionId) {
+	if (typeof conversationId !== 'string' || typeof sessionId !== 'string' || !/^cse_\w+$/.test(sessionId)) return;
+	if (await workspaceSessions.get(conversationId) === sessionId) return;
+	await workspaceSessions.prune(); // most keys are never read again: see StoredMap.prune
+	await workspaceSessions.set(conversationId, sessionId, WORKSPACE_SESSION_TTL);
+}
+
+async function findWorkspaceSession(conversationId) {
+	const deadline = Date.now() + WORKSPACE_SESSION_WAIT_MS;
+	do {
+		const sessionId = await workspaceSessions.get(conversationId);
+		if (sessionId) return sessionId;
+		await sleep(CONTEXT_USAGE_POLL_MS);
+	} while (Date.now() < deadline);
+	await Log("warn", "No session known for upgraded chat", conversationId);
+	return null;
+}
+
+// Whether the tree ends on its newest message. If not, the user switched to an older branch, and the
+// session still holds the one it last ran.
+function endsOnNewestMessage(tree) {
+	const messages = tree?.chat_messages ?? [];
+	const leaf = messages.find(m => m.uuid === tree.current_leaf_message_uuid);
+	return !!leaf && messages.every(m => Date.parse(m.created_at) <= Date.parse(leaf.created_at));
+}
+
+// The newest get_context_usage answer in a session's events (newest first), if no turn, rewind,
+// compaction or model change came after it. The page's other control requests don't count: it sends
+// some whenever a chat is opened (mcp_set_servers, remote_tools_reannounce...).
+function currentContextAnswer(events) {
+	for (const { payload } of events ?? []) {
+		const answer = payload?.type === 'control_response' && payload.response?.subtype === 'success' ? payload.response.response : null;
+		if (Number.isFinite(answer?.totalTokens)) return answer;
+		const changesContext = ['user', 'assistant'].includes(payload?.type) || payload?.subtype === 'compact_boundary' ||
+			(payload?.type === 'control_request' && ['rewind_conversation', 'set_model'].includes(payload.request?.subtype));
+		if (changesContext) return null;
+	}
+	return null;
+}
+
+// What a session's context is made of, for the context panel: the same three parts as claude.ai's own
+// panel, and what each is made of, in tokens. From a get_context_usage answer. Of its per-message figures
+// only the texts are used: it sizes images by the length of their base64, ~15x too much, so tool results
+// can come out larger than the whole context (2026-12-31).
+function contextBreakdown(answer, messages, fixed) {
+	const category = name => answer.categories?.find(part => part.name === name && part.kind === 'used')?.tokens ?? 0;
+	const byConnector = new Map();
+	for (const tool of answer.mcpTools ?? []) {
+		if (tool.isLoaded) byConnector.set(tool.serverName, (byConnector.get(tool.serverName) ?? 0) + tool.tokens);
+	}
+	const connectors = category('MCP tools') + category('MCP server instructions') + category('Skills');
+	return {
+		messages,
+		connectors,
+		instructions: fixed - connectors,
+		details: {
+			user: answer.messageBreakdown?.userMessageTokens ?? 0,
+			claude: answer.messageBreakdown?.assistantMessageTokens ?? 0,
+			connectors: [...byConnector].map(([name, tokens]) => ({ name: name.replaceAll('_', ' '), tokens })).sort((a, b) => b.tokens - a.tokens),
+			connectorInstructions: category('MCP server instructions'),
+			skills: category('Skills'),
+			builtInTools: category('System tools'),
+		},
+	};
+}
 
 // Last usage the completion stream reported, per org. Not a cache of anything fetchable - on the
 // free plan it is the only copy that exists, so nothing can refill it but another message.
@@ -168,7 +237,6 @@ export async function storeSseUsage(api, limits) {
 		session: mergeSseWindow(previous.session, limits.session),
 		weekly: mergeSseWindow(previous.weekly, limits.weekly)
 	}, SSE_USAGE_TTL);
-	await Log("Stored stream usage for:", orgId, limits);
 }
 
 // Guards one edge case: a subscription that ended. getOrgInfo caches the org record - and with it
@@ -212,34 +280,24 @@ async function applySseUsageFallback(usageData, api) {
 		usageData.subscriptionTier = tier;
 	}
 
-	// Which limits /usage itself reported, before anything is filled in, so a log shows which shape
-	// of free-plan response this account gets.
-	const reported = usageData.getActiveLimits().map(limit => limit.key);
-
 	const stored = await sseUsageCache.get(usageData.orgId);
-	if (!stored) {
-		await Log("Free plan, /usage reported:", reported, "- no stream usage stored yet");
-		return;
-	}
+	if (!stored) return;
 
 	// A window whose reset has passed is not "stale data to refresh" - there is no active window at
 	// all until the next message, and its true figure is unknowable until then. Dropping it also
 	// stops UsageUI.checkExpiredLimits() asking for a refresh that can only ever return this same
 	// snapshot, which would otherwise retry on its backoff up to the five-minute ceiling forever.
 	const now = Date.now();
-	const applied = [];
 	for (const key of ['session', 'weekly']) {
 		if (usageData.limits[key]) continue;
 		const limit = stored[key];
 		if (!limit?.resetsAt || limit.resetsAt <= now) continue;
 		usageData.limits[key] = { ...limit };
-		applied.push(key);
 	}
 
 	// These percentages only advance when a message is sent, since sending is the only thing that
 	// refreshes them. Between messages they are a floor, never an overstatement - usage within a
 	// window only ever rises.
-	await Log("Free plan, /usage reported:", reported, "- filled from the stream:", applied);
 }
 
 // Pure HTTP/API layer
@@ -284,7 +342,8 @@ async function parseJsonResponse(response, label) {
 		} catch (cause) {
 			const error = buildError(response, label, body);
 			error.cause = cause;
-			await Log("error", error.message, error.snippet);
+			// Not the snippet: a cut-off response can be chat content.
+			await Log("error", error.message, `(${body.length} chars)`);
 			throw error;
 		}
 	}
@@ -342,10 +401,6 @@ class ClaudeAPI {
 			method: 'GET'
 		});
 		return parseJsonResponse(response, `GET ${endpoint}`);
-	}
-
-	async fetchUrl(url, options = {}) {
-		return this.fetchImpl(url, options);
 	}
 
 	// Factory method - returns a ConversationAPI instance
@@ -442,7 +497,7 @@ class ClaudeAPI {
 			enabled_bananagrams: settings.enabled_bananagrams	// Drive search: only marks the length an estimate
 		} : null;
 		if (flags) await accountSettingsCache.set(this.orgId, flags, ACCOUNT_SETTINGS_TTL);
-		await Log("Fetched bootstrap for:", this.orgId, org?.name, flags);
+		await Log("Account settings:", flags); // not the org's name: it can hold the user's email
 		return { org, flags };
 	}
 
@@ -461,11 +516,7 @@ class ClaudeAPI {
 		}
 	}
 
-	// Cached because this is a GET *plus* a countText on a ~2k-token block that changes maybe
-	// monthly, and countText is a network round trip to api.anthropic.com whenever an API key is
-	// configured. Uncached that is a fetch and a round trip on every authoritative pass, i.e. every
-	// message. (An earlier comment claimed it existed to absorb "the burst of calls per message" —
-	// there is no burst; the pass runs once.)
+	// Cached because it changes maybe monthly: uncached, that's a fetch on every message.
 	//
 	// Short TTL because preferences are user-editable, and the PUT /account_profile hook in
 	// background.js invalidates on an actual write, so the TTL is only a backstop for edits made
@@ -477,9 +528,8 @@ class ClaudeAPI {
 		const profileData = await this.getRequest('/account_profile');
 		let totalTokens = 0;
 		if (profileData.conversation_preferences) {
-			totalTokens = await tokenCounter.countText(profileData.conversation_preferences) + CONFIG.PREFERENCES_SECTION_TOKENS;
+			totalTokens = tokenCounter.countText(profileData.conversation_preferences) + CONFIG.PREFERENCES_SECTION_TOKENS;
 		}
-		await Log(`Profile tokens: ${totalTokens}`);
 		await profileTokensCache.set(this.orgId, totalTokens, PROFILE_TOKENS_TTL);
 		return totalTokens;
 	}
@@ -535,67 +585,12 @@ class MessageAPI {
 		return this.data.sender;
 	}
 
-	// Now owns file download logic
-	async getUploadedFileAsBase64(url) {
-		try {
-			await Log(`Starting file download from: https://claude.ai${url}`);
-			const response = await this.api.fetchUrl(`https://claude.ai${url}`);
-			if (!response.ok) {
-				await Log("error", 'Fetch failed:', response.status, response.statusText);
-				return null;
-			}
-
-			const blob = await response.blob();
-			return new Promise((resolve) => {
-				const reader = new FileReader();
-				reader.onloadend = async () => {
-					const base64Data = reader.result.split(',')[1];
-					await Log('Base64 length:', base64Data.length);
-					resolve({
-						data: base64Data,
-						media_type: blob.type
-					});
-				};
-				reader.readAsDataURL(blob);
-			});
-		} catch (e) {
-			await Log("error", 'Download error:', e);
-			return null;
-		}
-	}
-
 	// `includeFile` picks the files that were in context (all, by default). Only images and documents
 	// can be: anything else ("blob") stays in the workspace.
-	async getFileTokens(includeFile = () => true) {
-		const inContext = (this.data.files || [])
-			.filter(file => (file.file_kind === "image" || file.file_kind === "document") && includeFile(file));
-		const filePromises = inContext.map(async (file) => {
-			const tokenCountingAPIKey = await tokenCounter.getApiKey();
-			if (tokenCountingAPIKey) {
-				try {
-					const fileUrl = file.file_kind === "image" ?
-						file.preview_asset.url :
-						file.document_asset.url;
-
-					const fileInfo = await this.getUploadedFileAsBase64(fileUrl);
-					if (fileInfo?.data) {
-						return await tokenCounter.getNonTextFileTokens(
-							fileInfo.data,
-							fileInfo.media_type,
-							file,
-							this.api.orgId
-						);
-					}
-				} catch (error) {
-					await Log("error", "Failed to fetch file content:", error);
-				}
-			}
-			// Fallback to estimation
-			return await tokenCounter.getNonTextFileTokens(null, null, file, this.api.orgId);
-		});
-
-		const tokenCounts = await Promise.all(filePromises);
-		return tokenCounts.reduce((total, count) => total + count, 0);
+	getFileTokens(includeFile = () => true) {
+		return (this.data.files || [])
+			.filter(file => (file.file_kind === "image" || file.file_kind === "document") && includeFile(file))
+			.reduce((total, file) => total + tokenCounter.countFile(file), 0);
 	}
 
 	// Get text content (Not tokens, so it can be done all in one call later). asOutput picks the
@@ -719,7 +714,6 @@ class ConversationAPI {
 			return null;
 		}
 
-		await Log("CacheV2: Trunk has", currentTrunk.length, "messages");
 
 		// Step 3: Collect recent off-trunk assistant leaves
 		// Only leaves (no children) — one per branch tip, avoids duplicates
@@ -733,7 +727,6 @@ class ConversationAPI {
 			}
 		}
 
-		await Log("CacheV2: Found", recentOffTrunkLeaves.length, "recent off-trunk assistant leaves");
 
 		// Step 4: Fast path — check if the latest trunk activity keeps the cache alive
 		// If the most recent assistant on trunk is <1h from now, the latest user message has an active anchor.
@@ -742,11 +735,11 @@ class ConversationAPI {
 
 		// Compaction: the trunk up to and including the latest boundary was replaced by a summary, so
 		// the context starts after it, and so do the cache anchors (one from before the compaction
-		// can't cover the new prefix). A pre-merge boundary carries the summary text; a merged one is a
-		// divider, priced at CONFIG.COMPACTION_SUMMARY_TOKENS.
+		// can't cover the new prefix). A pre-merge boundary carries the summary text; the others are
+		// priced at CONFIG.COMPACTION_SUMMARY_TOKENS.
 		let compactionIdx = -1;
 		for (let i = currentTrunk.length - 1; i >= 0; i--) {
-			if (currentTrunk[i].compaction_summary?.length || isCompactionDivider(currentTrunk[i], currentTrunk[i - 1])) {
+			if (compactionMarker(currentTrunk[i], currentTrunk[i - 1])) {
 				compactionIdx = i;
 				break;
 			}
@@ -791,9 +784,6 @@ class ConversationAPI {
 						}
 					}
 					conversationIsCachedUntil = latestChildTime + cache_lifetime;
-
-					await Log("CacheV2: Fast path — cache active, boundary at",
-						cacheEndId.substring(0, 8), ", expires at", new Date(conversationIsCachedUntil).toISOString());
 				}
 			}
 
@@ -803,7 +793,6 @@ class ConversationAPI {
 			// The trunk user message at the junction has an active anchor if chain is valid.
 			// We want the LATEST such trunk human.
 			if (!conversationIsCached && recentOffTrunkLeaves.length > 0) {
-				await Log("CacheV2: Slow path — checking", recentOffTrunkLeaves.length, "off-trunk leaves");
 
 				let latestTrunkIdx = -1; // index in currentTrunk of the best candidate
 
@@ -849,10 +838,6 @@ class ConversationAPI {
 						cacheEndId = anchorHuman.uuid;
 						conversationIsCached = true;
 						conversationIsCachedUntil = leafExpiresAt;
-
-						await Log("CacheV2: Slow path — active anchor at",
-							anchorHuman.uuid.substring(0, 8), "via leaf",
-							leaf.uuid.substring(0, 8), "(", Math.round((now - leafTime) / 60000), "min ago)");
 					}
 				}
 			}
@@ -885,23 +870,24 @@ class ConversationAPI {
 	//
 	// Made by the tab (pageFetchImpl): that API refuses the extension's origin (the background's POST
 	// gets 401 "Credential is invalid", though its GETs work). The request and its answer stay in the
-	// session's event log for good, so getInfo asks only when the authoritative pass hands it the
-	// session of a turn that just settled: never on load or on a timer.
-	async getContextUsage(sessionId) {
+	// session's event log for good, so `reuse` (every read but a settled turn's) first looks for an
+	// answer already there that still holds, and otherwise wakes the session: one that went to sleep
+	// (seen a minute after a turn) doesn't answer.
+	async getContextUsage(sessionId, { reuse = false } = {}) {
 		const pageFetch = this.api.pageFetchImpl;
-		if (!pageFetch) return null;
 		const deadline = Date.now() + CONTEXT_USAGE_TIMEOUT_MS;
 		// The tab's fetch has no abort signal across the message boundary, so each call races the deadline.
 		const beforeDeadline = (promise) => Promise.race([promise, sleep(Math.max(deadline - Date.now(), 0)).then(() => null)]);
-		const url = `https://claude.ai/v1/code/sessions/${encodeURIComponent(sessionId)}/events`;
-		const headers = {
-			'anthropic-version': '2023-06-01',
-			'anthropic-beta': 'ccr-byoc-2025-07-29',
-			'anthropic-client-feature': 'ccr',
-			'x-organization-uuid': this.api.orgId,
-		};
+		const { url, headers } = sessionEventsRequest(sessionId, this.api.orgId);
 		const requestId = `claude-usage-tracker-${crypto.randomUUID()}`;
 		try {
+			if (reuse) {
+				const page = await beforeDeadline(pageFetch(`${url}?limit=100&sort_order=desc`, { method: 'GET', headers }));
+				const answer = page?.ok ? currentContextAnswer((await page.json()).data) : null;
+				if (answer) return answer;
+				// Not awaited: the session answers once awake, whichever of the two requests lands first.
+				this.wakeSession();
+			}
 			const sent = await beforeDeadline(pageFetch(url, {
 				method: 'POST',
 				headers: { ...headers, 'content-type': 'application/json' },
@@ -929,6 +915,23 @@ class ConversationAPI {
 		return null;
 	}
 
+	// Wakes a workspace-upgraded chat's session the way claude.ai does on the composer's first
+	// keystroke: a warm_turn action. No reply, no message, nothing changed in the chat; the session is up
+	// ~0.5s later (tested 2026-12-31). From the tab, like getContextUsage: the RPC API checks the origin.
+	// (common's net.js builds these requests too, bardRpcRequest, but for code running in the page.)
+	async wakeSession() {
+		try {
+			const response = await this.api.pageFetchImpl('https://claude.ai/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/PerformAction', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'x-organization-uuid': this.api.orgId },
+				body: JSON.stringify({ header: { conversationId: this.conversationId }, warmTurn: { intendedSend: {} } }),
+			});
+			await Log(response.ok ? "debug" : "warn", "Woke the session of", this.conversationId, "- status", response.status);
+		} catch (e) {
+			await Log("warn", "Waking the session of", this.conversationId, "failed:", e);
+		}
+	}
+
 	// Single pass. Everything the conversation costs - now and next message - comes out of one tree
 	// fetch, one walk and one tokenization of each message.
 	//
@@ -938,13 +941,20 @@ class ConversationAPI {
 	// anchor. getCachingInfo now returns both boundaries from one analysis, so the walk below
 	// accumulates the "now" and "next" figures side by side instead.
 	//
-	// `sessionId`: a workspace-upgraded chat's Claude Code session, passed only by the authoritative
-	// pass of a settled turn. Its real context size then replaces the estimate (see getContextUsage).
-	async getInfo(isNewMessage, sessionId = null) {
-		await Log("API: Requesting information for conversation:", this.conversationId);
-		// Started first: it runs alongside the tokenizing below.
-		const contextUsage = sessionId ? this.getContextUsage(sessionId) : null;
+	// On a workspace-upgraded chat the real context size, read from its Claude Code session, replaces
+	// the estimate whenever it can be had (see getContextUsage). `settled`: a turn just ended there, so
+	// the session is awake, on this branch, and past any logged answer. Otherwise it's asked only if it
+	// is on the branch shown.
+	async getInfo(isNewMessage, { settled = false } = {}) {
 		const conversationData = await this.getData(true);
+		// Not awaited yet: it runs alongside the tokenizing below.
+		const askSession = conversationData.workspace_upgraded && this.api.pageFetchImpl && (settled || endsOnNewestMessage(conversationData));
+		const contextUsage = askSession
+			? findWorkspaceSession(this.conversationId).then(async id => {
+				const usage = id && await this.getContextUsage(id, { reuse: !settled });
+				return usage && { ...usage, sessionId: id };
+			})
+			: null;
 		const cachingInfo = await this.getCachingInfo(isNewMessage);
 		if (!cachingInfo) {
 			// Something is VERY wrong if we can't get caching info - return base prompt cost as fallback
@@ -968,9 +978,8 @@ class ConversationAPI {
 
 		const { currentTrunk, compactionIdx, turnIdx, outputIdx, now, next } = cachingInfo;
 		const conversationIsCached = now.conversationIsCached;
-		// How many times the current branch was compacted, for the length's indicator. Only the
-		// latest boundary matters for pricing (compactionIdx); the earlier ones are inside its summary.
-		const compactions = currentTrunk.filter((m, i) => m.compaction_summary?.length || isCompactionDivider(m, currentTrunk[i - 1])).length;
+		// For the length's indicator. A session can also report a compaction the branch doesn't show (below).
+		let compacted = compactionIdx >= 0;
 
 		// Initialize token counting. Two cache flags walk the trunk in parallel: `now` prices this
 		// message, `next` prices the one after it. They differ only in where the boundary sits.
@@ -997,9 +1006,7 @@ class ConversationAPI {
 		}
 
 		// The parts of the system prompt a setting switches on (prompt sections plus their tools),
-		// static and in the cached prefix like the rest of it. One log line, not one per setting:
-		// logging is always on and the log is capped.
-		await Log("Enabled settings:", Object.keys(effectiveSettings).filter(key => effectiveSettings[key]).join(', '));
+		// static and in the cached prefix like the rest of it.
 		const featureTokens = Object.entries(CONFIG.FEATURE_PROMPT_TOKENS)
 			.filter(([setting]) => effectiveSettings[setting])
 			.reduce((sum, [, tokens]) => sum + tokens, 0);
@@ -1012,8 +1019,7 @@ class ConversationAPI {
 		let uncachedCostTokens = costTokens; // Same — system prompts are always platform-cached
 		let uncachedFutureCostTokens = costTokens;
 		// Steps 7-8: Process messages and count tokens
-		const humanMessageData = [];
-		const assistantMessageData = [];
+		const messageData = [];
 		let hasWebSearchResult = false;
 
 		// The compaction summary opens the context, so it's cached exactly when the conversation is.
@@ -1023,9 +1029,8 @@ class ConversationAPI {
 		if (compactionIdx >= 0) {
 			const boundary = currentTrunk[compactionIdx];
 			const summaryTokens = boundary.compaction_summary?.length
-				? await tokenCounter.countText(boundary.compaction_summary.flatMap(block => getTextFromContent(block)).join("\n"))
+				? tokenCounter.countText(boundary.compaction_summary.flatMap(block => getTextFromContent(block)).join("\n"))
 				: CONFIG.COMPACTION_SUMMARY_TOKENS;
-			await Log(`Compaction at trunk message ${compactionIdx + 1}/${currentTrunk.length}: summary ${summaryTokens} tokens`);
 			lengthTokens += summaryTokens;
 			costTokens += conversationIsCached ? summaryTokens * CONFIG.CACHING_MULTIPLIER : summaryTokens;
 			futureCostTokens += next.conversationIsCached ? summaryTokens * CONFIG.CACHING_MULTIPLIER : summaryTokens;
@@ -1041,7 +1046,7 @@ class ConversationAPI {
 		let outputSurcharge = 0;
 		if (outputIdx >= 0) {
 			const reply = new MessageAPI(currentTrunk[outputIdx], false, this.api);
-			const replyTokens = await tokenCounter.countText(await reply.getTextContent(true));
+			const replyTokens = tokenCounter.countText(await reply.getTextContent(true));
 			outputSurcharge = replyTokens * CONFIG.OUTPUT_TOKEN_MULTIPLIER;
 			const outputTokens = outputSurcharge + (outputIdx <= compactionIdx ? replyTokens : 0);
 			costTokens += outputTokens;
@@ -1063,7 +1068,7 @@ class ConversationAPI {
 				);
 			}
 
-			const fileTokens = await message.getFileTokens(file => !sandboxed.has(file));
+			const fileTokens = message.getFileTokens(file => !sandboxed.has(file));
 
 			const isCachedNext = cacheIsActiveNext;
 
@@ -1075,50 +1080,25 @@ class ConversationAPI {
 
 			// Text content
 			const textContent = await message.getTextContent(false, attachment => !sandboxed.has(attachment));
-
-			if (message.sender === "human") {
-				humanMessageData.push({ content: textContent, isCachedNow: message.isCached, isCachedNext });
-			} else {
-				assistantMessageData.push({ content: textContent, isCachedNow: message.isCached, isCachedNext });
-			}
-
+			messageData.push({ content: textContent, isCachedNow: message.isCached, isCachedNext });
 
 			// Update cache status — each boundary flips its own flag
 			if (message.uuid === now.cacheEndId) {
 				cacheIsActive = false;
-				await Log("Hit cache boundary at message:", message.uuid);
 			}
 			if (message.uuid === next.cacheEndId) {
 				cacheIsActiveNext = false;
 			}
 		}
 
-		// Batch token counting: the whole trunk, then each figure's cached prefix so it can be
-		// subtracted back out.
-		//
-		// Counted as PREFIXES rather than as the three disjoint groups the two boundaries imply,
-		// even though disjoint groups would touch each message only once. A cache boundary always
-		// sits on a human message, so a prefix is always [human, assistant, ... human] — well-formed
-		// for the count-tokens API, which requires messages to start with the user role and
-		// alternate. The middle group (between the two boundaries) starts with an *assistant*, so
-		// sending it alone would be rejected, and `countMessages` would silently fall back to local
-		// estimation for that slice only — an API-key-only inaccuracy that would be invisible here.
-		// Overlapping prefixes cost more tokenizer passes; correctness for both paths is worth it.
-		const countSlice = async (predicate) => {
-			const humans = humanMessageData.filter(predicate).map(m => m.content);
-			const assistants = assistantMessageData.filter(predicate).map(m => m.content);
-			if (humans.length === 0 && assistants.length === 0) return 0;
-			return tokenCounter.countMessages(humans, assistants);
-		};
-		const allMessageTokens = await countSlice(() => true);
-		const cachedNowTokens = await countSlice(m => m.isCachedNow);
-		// Without a new message the two boundaries are literally the same object (getCachingInfo
-		// resolves once and shares it), so every message has isCachedNow === isCachedNext and
-		// counting again would tokenize the entire cached prefix a second time for an identical
-		// answer — on every navigation and every branch switch.
-		const cachedNextTokens = next === now
-			? cachedNowTokens
-			: await countSlice(m => m.isCachedNext);
+		// The whole trunk, and the part of it each figure reads from the cache
+		let allMessageTokens = 0, cachedNowTokens = 0, cachedNextTokens = 0;
+		for (const message of messageData) {
+			const tokens = tokenCounter.countText(message.content);
+			allMessageTokens += tokens;
+			if (message.isCachedNow) cachedNowTokens += tokens;
+			if (message.isCachedNext) cachedNextTokens += tokens;
+		}
 
 		lengthTokens += allMessageTokens;
 		costTokens += allMessageTokens;
@@ -1165,7 +1145,6 @@ class ConversationAPI {
 		const conversationModelVersion = conversationData.model || null;
 		const conversationModelType = modelFamilyFromVersion(conversationModelVersion);
 
-		await Log(`Total tokens for conversation ${this.conversationId}: ${lengthTokens} with model ${conversationModelType}`);
 
 		// Step 11: Modifiers — the per-request extras that are not part of the message tree.
 		//
@@ -1187,34 +1166,49 @@ class ConversationAPI {
 
 		// A workspace-upgraded chat's real context size, read from its Claude Code session, replaces
 		// the token figures above; the estimate still
-		// supplies the reply's output surcharge, the model and the cache expiry. The last request's
+		// supplies the reply's output surcharge and the model. The last request's
 		// usage (apiUsage) prices this message: its input split, plus its reply at 1x (the walk's share
 		// in the estimate). The next request reads at least that input plus that reply, and totalTokens
 		// doesn't always include the reply yet (measured both ways), hence the max; only what the last
 		// request didn't send (the final reply, mostly) is new to the cache.
 		const real = await contextUsage;
+		// Forward-looking: it answers "will the NEXT message be cached", so it comes from the `next`
+		// boundary, where the just-sent message is allowed to hold its anchor. Without this the first
+		// message of a conversation reports uncached until a reload or a second message.
+		let cachedUntil = next.conversationIsCachedUntil;
 		const { input_tokens = 0, cache_creation_input_tokens = 0, cache_read_input_tokens = 0, output_tokens = 0 } = real?.apiUsage ?? {};
 		const lengthIsExact = Number.isFinite(real?.totalTokens);
+		let breakdown = null;
 		if (lengthIsExact) {
 			const lastInput = input_tokens + cache_creation_input_tokens + cache_read_input_tokens;
 			const context = Math.max(real.totalTokens, lastInput + output_tokens);
-			const used = (name) => real.categories?.find(c => c.name === name && c.kind === 'used')?.tokens ?? 0;
+			const usedCategories = (real.categories ?? []).filter(c => c.kind === 'used');
+			const messageTokens = usedCategories.find(c => c.name === 'Messages')?.tokens ?? 0;
 			await Log(`Context of ${this.conversationId} from its session: ${context} tokens (estimated ${Math.round(lengthTokens)})`);
+			// The marker can sit on another branch: going back to a message the compaction kept word for word
+			// leaves the session compacted (going back further undoes it, and the tree can't tell which
+			// happened). The session's answer can: lastCompactedAt is there only while a compaction applies.
+			if (real.lastCompactedAt) compacted = true;
 			lengthTokens = context;
-			systemPromptTokens = used('System prompt') + used('System tools') + used('Skills');
-			costTokens = input_tokens + cache_creation_input_tokens + cache_read_input_tokens * CONFIG.CACHING_MULTIPLIER + output_tokens + outputSurcharge;
+			// Everything in use but the messages: prompt, tools (MCP included), skills, memory.
+			systemPromptTokens = usedCategories.reduce((sum, c) => sum + c.tokens, 0) - messageTokens;
+			breakdown = contextBreakdown(real, context - systemPromptTokens, systemPromptTokens);
+			// These figures are of a request that ran, so its cache is good for an hour from its reply. Not
+			// `next`'s answer: a compaction's marker lands after the reply of the turn it opened, and that
+			// analysis takes everything before a marker for uncached. (No lastInput: compacted, and nothing
+			// sent since.) Once expired, what the request read from the cache is full price.
+			if (lastInput > 0 && outputIdx >= 0) cachedUntil = Date.parse(currentTrunk[outputIdx].created_at) + CONFIG.TOKEN_CACHING_DURATION_MS;
+			if (cachedUntil <= Date.now()) cachedUntil = null;
+			const readRate = cachedUntil ? CONFIG.CACHING_MULTIPLIER : 1;
+			costTokens = input_tokens + cache_creation_input_tokens + cache_read_input_tokens * readRate + output_tokens + outputSurcharge;
 			uncachedCostTokens = lastInput + output_tokens + outputSurcharge;
-			futureCostTokens = (context - lastInput) + lastInput * CONFIG.CACHING_MULTIPLIER + outputSurcharge;
+			futureCostTokens = (context - lastInput) + lastInput * readRate + outputSurcharge;
 			uncachedFutureCostTokens = context + outputSurcharge;
 		}
 
 		// Step 12: Future cost — straight out of the same walk now, no second pass.
 		const futureCost = Math.round(futureCostTokens);
 		const uncachedFutureCost = Math.round(uncachedFutureCostTokens);
-		// Forward-looking: it answers "will the NEXT message be cached", so it comes from the `next`
-		// boundary, where the just-sent message is allowed to hold its anchor. Without this the first
-		// message of a conversation reports uncached until a reload or a second message.
-		const cachedUntil = next.conversationIsCachedUntil;
 
 		let lastMessageTimestamp = null;
 		const lastRawMessage = currentTrunk[turnIdx];
@@ -1239,12 +1233,16 @@ class ConversationAPI {
 			settings: effectiveSettings,
 			lastMessageTimestamp: lastMessageTimestamp,
 			lengthIsEstimate: lengthIsEstimate && !lengthIsExact,
-			compactions,
+			compacted,
+			summaryInTree: !!currentTrunk[compactionIdx]?.compaction_summary?.length,
 			orgId: this.api.orgId,
 			workspaceUpgraded: !!conversationData.workspace_upgraded,
 			// The session's own context window, which beats CONFIG.CONTEXT_WINDOWS (see getContextWindow).
 			sessionContext: lengthIsExact && Number.isFinite(real.maxTokens)
-				? { model: real.model, window: real.maxTokens, compactAt: real.autoCompactThreshold ?? null }
+				? {
+					model: real.model, window: real.maxTokens,
+					sessionId: real.sessionId, compactedAt: real.lastCompactedAt ?? null, breakdown
+				}
 				: null
 		});
 	}

@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['tr'] ??= {}, {
 	"shared.logs.all_sources": "Tüm kaynaklar",
 	"shared.logs.copy": "Tümünü kopyala",
 	"shared.logs.copied": "Kopyalandı!",
+	"shared.logs.copy_debug_info": "Hata ayıklama bilgilerini kopyala",
 	"shared.logs.clear": "Temizle",
 	"shared.logs.empty": "Henüz günlük kaydı yok.",
 	"shared.logs.count": "{shown} / {total} kayıt",

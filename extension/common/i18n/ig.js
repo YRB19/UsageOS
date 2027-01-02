@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ig'] ??= {}, {
 	"shared.logs.all_sources": "Isi mmalite niile",
 	"shared.logs.copy": "Detuo ha niile",
 	"shared.logs.copied": "E detuola!",
+	"shared.logs.copy_debug_info": "Detuo ozi nchọpụta nsogbu",
 	"shared.logs.clear": "Hichapụ",
 	"shared.logs.empty": "Enwebeghị ndekọ ọ bụla.",
 	"shared.logs.count": "{shown} n'ime ndekọ {total}",

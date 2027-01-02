@@ -7,7 +7,7 @@
 pinLocale(new URLSearchParams(location.search).get('lang') || navigator.language);
 
 const storage = (globalThis.browser ?? globalThis.chrome).storage.local;
-const els = Object.fromEntries(['title', 'search', 'level', 'sender', 'copy', 'clear', 'count', 'logs']
+const els = Object.fromEntries(['title', 'search', 'level', 'sender', 'copy', 'debugInfo', 'clear', 'count', 'logs']
 	.map(id => [id, document.getElementById(id)]));
 
 document.title = localize('shared.logs.title');
@@ -15,6 +15,7 @@ els.title.textContent = localize('shared.logs.title');
 els.search.placeholder = localize('shared.search_placeholder');
 els.level.options[0].textContent = localize('shared.logs.all_levels');
 els.copy.textContent = localize('shared.logs.copy');
+els.debugInfo.textContent = localize('shared.logs.copy_debug_info');
 els.clear.textContent = localize('shared.logs.clear');
 
 let entries = [];
@@ -90,12 +91,47 @@ els.search.addEventListener('input', render);
 els.level.addEventListener('change', render);
 els.sender.addEventListener('change', render);
 
-els.copy.addEventListener('click', async () => {
-	const text = filtered().map(e => `${e.timestamp} [${e.level}] [${e.sender}] ${e.message}`).join('\n');
-	await navigator.clipboard.writeText(text);
-	els.copy.textContent = localize('shared.logs.copied');
-	setTimeout(() => { els.copy.textContent = localize('shared.logs.copy'); }, 1500);
-});
+// In the overlay, claude.ai's permissions policy can block the Clipboard API (the iframe's
+// allow="clipboard-write" can't grant more than the page has), but not execCommand.
+async function writeClipboard(text) {
+	try {
+		await navigator.clipboard.writeText(text);
+	} catch (e) {
+		const area = document.createElement('textarea');
+		area.value = text;
+		area.style.cssText = 'position: fixed; opacity: 0;';
+		document.body.append(area);
+		area.select();
+		const copied = document.execCommand('copy');
+		area.remove();
+		if (!copied) throw e;
+	}
+}
+
+async function copyText(button, labelKey, text) {
+	await writeClipboard(text);
+	button.textContent = localize('shared.logs.copied');
+	setTimeout(() => { button.textContent = localize(labelKey); }, 1500);
+}
+
+els.copy.addEventListener('click', () => copyText(els.copy, 'shared.logs.copy',
+	filtered().map(e => `${e.timestamp} [${e.level}] [${e.sender}] ${e.message}`).join('\n')));
+
+// "Copy debug info": a summary for bug reports, built by the extension's background, which answers
+// CLAUDE_EXT_DEBUG_INFO with the text to copy. It's asked for up front because building it can take
+// network requests, and the clipboard is only writable right after a click. The button stays hidden
+// in an extension that doesn't answer. Retried because a background that is still starting may not.
+async function loadDebugInfo() {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
+		const text = await (globalThis.browser ?? globalThis.chrome).runtime
+			.sendMessage({ type: 'CLAUDE_EXT_DEBUG_INFO' }).catch(() => null);
+		if (typeof text !== 'string' || !text) continue;
+		els.debugInfo.addEventListener('click', () => copyText(els.debugInfo, 'shared.logs.copy_debug_info', text));
+		els.debugInfo.hidden = false;
+		return;
+	}
+}
 
 // Through the background, which owns debug_logs (common/log/logger.js): a direct write could race an
 // append in progress and bring the old entries back. Direct only if no background answers.
@@ -112,4 +148,5 @@ els.clear.addEventListener('click', async () => {
 
 // The logger flushes about once a second; re-read while the page is visible.
 load();
+loadDebugInfo();
 setInterval(() => { if (!document.hidden) load(); }, 2000);

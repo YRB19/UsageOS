@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['rw'] ??= {}, {
 	"shared.logs.all_sources": "Inkomoko zose",
 	"shared.logs.copy": "Kopera byose",
 	"shared.logs.copied": "Byakopowe!",
+	"shared.logs.copy_debug_info": "Koporora amakuru yo gukemura ibibazo",
 	"shared.logs.clear": "Siba",
 	"shared.logs.empty": "Nta nyandiko irabaho.",
 	"shared.logs.count": "Inyandiko {shown} kuri {total}",

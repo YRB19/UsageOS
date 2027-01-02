@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ny'] ??= {}, {
 	"shared.logs.all_sources": "Magwero onse",
 	"shared.logs.copy": "Koperani zonse",
 	"shared.logs.copied": "Zakoperedwa!",
+	"shared.logs.copy_debug_info": "Koperani zambiri zokonzera zolakwika",
 	"shared.logs.clear": "Chotsa",
 	"shared.logs.empty": "Palibe zolemba pakadali pano.",
 	"shared.logs.count": "{shown} mwa {total} zolemba",

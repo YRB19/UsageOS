@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ha'] ??= {}, {
 	"shared.logs.all_sources": "Duk tushe",
 	"shared.logs.copy": "Kwafi duka",
 	"shared.logs.copied": "An kwafa!",
+	"shared.logs.copy_debug_info": "Kwafi bayanan gyaran kuskure",
 	"shared.logs.clear": "Share",
 	"shared.logs.empty": "Babu bayanai tukuna.",
 	"shared.logs.count": "{shown} cikin {total} bayanai",

@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['vi'] ??= {}, {
 	"shared.logs.all_sources": "Mọi nguồn",
 	"shared.logs.copy": "Sao chép tất cả",
 	"shared.logs.copied": "Đã sao chép!",
+	"shared.logs.copy_debug_info": "Sao chép thông tin gỡ lỗi",
 	"shared.logs.clear": "Xóa",
 	"shared.logs.empty": "Chưa có mục nhật ký nào.",
 	"shared.logs.count": "{shown} / {total} mục",

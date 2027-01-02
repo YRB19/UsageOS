@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['da'] ??= {}, {
 	"shared.logs.all_sources": "Alle kilder",
 	"shared.logs.copy": "Kopiér alt",
 	"shared.logs.copied": "Kopieret!",
+	"shared.logs.copy_debug_info": "Kopiér fejlfindingsinfo",
 	"shared.logs.clear": "Ryd",
 	"shared.logs.empty": "Ingen logposter endnu.",
 	"shared.logs.count": "{shown} af {total} poster",

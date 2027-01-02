@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['he'] ??= {}, {
 	"shared.logs.all_sources": "כל המקורות",
 	"shared.logs.copy": "העתקת הכול",
 	"shared.logs.copied": "הועתק!",
+	"shared.logs.copy_debug_info": "העתקת פרטי ניפוי באגים",
 	"shared.logs.clear": "ניקוי",
 	"shared.logs.empty": "אין עדיין רשומות ביומן.",
 	"shared.logs.count": "{shown} מתוך {total} רשומות",

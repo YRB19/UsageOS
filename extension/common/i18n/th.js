@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['th'] ??= {}, {
 	"shared.logs.all_sources": "ทุกแหล่งที่มา",
 	"shared.logs.copy": "คัดลอกทั้งหมด",
 	"shared.logs.copied": "คัดลอกแล้ว!",
+	"shared.logs.copy_debug_info": "คัดลอกข้อมูลดีบัก",
 	"shared.logs.clear": "ล้าง",
 	"shared.logs.empty": "ยังไม่มีรายการบันทึก",
 	"shared.logs.count": "{shown} จาก {total} รายการ",

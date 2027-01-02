@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ko'] ??= {}, {
 	"shared.logs.all_sources": "모든 소스",
 	"shared.logs.copy": "모두 복사",
 	"shared.logs.copied": "복사됨!",
+	"shared.logs.copy_debug_info": "디버그 정보 복사",
 	"shared.logs.clear": "지우기",
 	"shared.logs.empty": "아직 로그 항목이 없습니다.",
 	"shared.logs.count": "{total}개 중 {shown}개",

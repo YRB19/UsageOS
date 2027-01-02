@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['am'] ??= {}, {
 	"shared.logs.all_sources": "ሁሉም ምንጮች",
 	"shared.logs.copy": "ሁሉንም ቅዳ",
 	"shared.logs.copied": "ተቀድቷል!",
+	"shared.logs.copy_debug_info": "የስህተት ማረሚያ መረጃ ቅዳ",
 	"shared.logs.clear": "አጽዳ",
 	"shared.logs.empty": "እስካሁን ምንም ምዝግብ የለም።",
 	"shared.logs.count": "ከ{total} ምዝግቦች {shown}",
