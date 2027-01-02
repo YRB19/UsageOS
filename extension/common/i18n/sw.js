@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['sw'] ??= {}, {
 	"shared.logs.all_sources": "Vyanzo vyote",
 	"shared.logs.copy": "Nakili zote",
 	"shared.logs.copied": "Imenakiliwa!",
+	"shared.logs.copy_debug_info": "Nakili maelezo ya utatuzi",
 	"shared.logs.clear": "Futa",
 	"shared.logs.empty": "Bado hakuna kumbukumbu.",
 	"shared.logs.count": "Rekodi {shown} kati ya {total}",

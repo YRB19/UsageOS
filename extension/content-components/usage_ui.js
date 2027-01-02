@@ -323,7 +323,6 @@ class UsageUI {
 	}
 
 	async init() {
-		await Log('UsageUI: Initializing...');
 
 		while (!CONFIG) {
 			await sleep(100);
@@ -341,7 +340,6 @@ class UsageUI {
 		this.applySidebarDisplay();
 
 		this.uiReady = true;
-		await Log('UsageUI: Ready');
 
 		// Process pending update (only most recent matters)
 		if (this.pendingUpdate) {
@@ -569,7 +567,7 @@ class UsageUI {
 		footer.className = 'ut-desktop-footer ut-sidebar-footer mt-1';
 
 		const link = document.createElement('a');
-		link.href = 'https://github.com/lugia19/Claude-Usage-Extension/issues';
+		link.href = 'https://github.com/lugia19/Claude-Usage-Extension/issues/new?template=bug_report.yml';
 		link.target = '_blank';
 		link.className = 'ut-link hover:text-text-200';
 		link.style.color = BLUE_HIGHLIGHT;
@@ -782,7 +780,7 @@ class UsageUI {
 		const pct = primary.percentage;
 		const label = isSession ? localize('usage.session_inline') : this.usageSection.getLimitLabel(primary.key);
 		const color = warningColor(pct);
-		usageDisplay.innerHTML = `${label} <span class="ut-statline-pct" style="color: ${color}">${pct.toFixed(0)}%</span>`;
+		usageDisplay.innerHTML = `<span class="ut-tight-2">${label}</span> <span class="ut-statline-pct" style="color: ${color}">${pct.toFixed(0)}%</span>`;
 		// Peak hours shrink the session cap only, so the indicator means nothing beside a weekly bar.
 		const peak = isSession && isPeakHours();
 		peakIndicator.style.display = peak ? '' : 'none';
@@ -828,7 +826,6 @@ class UsageUI {
 
 	handleUsageUpdate(usageDataJSON) {
 		if (!this.uiReady) {
-			Log('UsageUI: Not ready, queueing update');
 			this.pendingUpdate = usageDataJSON;
 			return;
 		}

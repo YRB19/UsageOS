@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['om'] ??= {}, {
 	"shared.logs.all_sources": "Maddoota hunda",
 	"shared.logs.copy": "Hunda garagalchi",
 	"shared.logs.copied": "Garagalfameera!",
+	"shared.logs.copy_debug_info": "Odeeffannoo dogoggora sirreessuu garagalchi",
 	"shared.logs.clear": "Qulqulleessi",
 	"shared.logs.empty": "Ammaaf galmeen hin jiru.",
 	"shared.logs.count": "Galmee {total} keessaa {shown}",

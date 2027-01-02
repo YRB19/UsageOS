@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ta'] ??= {}, {
 	"shared.logs.all_sources": "அனைத்து மூலங்களும்",
 	"shared.logs.copy": "அனைத்தையும் நகலெடு",
 	"shared.logs.copied": "நகலெடுக்கப்பட்டது!",
+	"shared.logs.copy_debug_info": "பிழைத்திருத்தத் தகவலை நகலெடு",
 	"shared.logs.clear": "அழி",
 	"shared.logs.empty": "இதுவரை பதிவுகள் இல்லை.",
 	"shared.logs.count": "{total} பதிவுகளில் {shown}",

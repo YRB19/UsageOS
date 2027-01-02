@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['bn'] ??= {}, {
 	"shared.logs.all_sources": "সব উৎস",
 	"shared.logs.copy": "সব কপি করুন",
 	"shared.logs.copied": "কপি হয়েছে!",
+	"shared.logs.copy_debug_info": "ডিবাগ তথ্য কপি করুন",
 	"shared.logs.clear": "মুছুন",
 	"shared.logs.empty": "এখনও কোনো লগ এন্ট্রি নেই।",
 	"shared.logs.count": "{total}টির মধ্যে {shown}টি এন্ট্রি",

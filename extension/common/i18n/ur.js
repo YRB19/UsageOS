@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ur'] ??= {}, {
 	"shared.logs.all_sources": "تمام ذرائع",
 	"shared.logs.copy": "سب کاپی کریں",
 	"shared.logs.copied": "کاپی ہو گیا!",
+	"shared.logs.copy_debug_info": "ڈیبگ معلومات کاپی کریں",
 	"shared.logs.clear": "صاف کریں",
 	"shared.logs.empty": "ابھی تک کوئی لاگ اندراج نہیں۔",
 	"shared.logs.count": "{total} میں سے {shown} اندراجات",

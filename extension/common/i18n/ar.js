@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['ar'] ??= {}, {
 	"shared.logs.all_sources": "كل المصادر",
 	"shared.logs.copy": "نسخ الكل",
 	"shared.logs.copied": "تم النسخ!",
+	"shared.logs.copy_debug_info": "نسخ معلومات تصحيح الأخطاء",
 	"shared.logs.clear": "مسح",
 	"shared.logs.empty": "لا توجد إدخالات في السجل بعد.",
 	"shared.logs.count": "{shown} من {total} إدخال",

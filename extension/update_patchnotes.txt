@@ -1,1 +1,3 @@
-Fixed the usage bars not showing at all in claude.ai's beta sidebar: they're back above Recents, also on Claude Code
+New: "Copy debug info" in the debug logs (Settings > View debug logs) copies what a bug report needs: version, browser, plan and usage percentages, with no names, emails, IDs, chats or amounts of money
+The sidebar's "Report a bug" link now opens a short form that asks for it
+Fixed "Copy all" in the debug logs doing nothing when they're opened from the settings

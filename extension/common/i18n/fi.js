@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['fi'] ??= {}, {
 	"shared.logs.all_sources": "Kaikki lähteet",
 	"shared.logs.copy": "Kopioi kaikki",
 	"shared.logs.copied": "Kopioitu!",
+	"shared.logs.copy_debug_info": "Kopioi virheenkorjaustiedot",
 	"shared.logs.clear": "Tyhjennä",
 	"shared.logs.empty": "Ei vielä lokimerkintöjä.",
 	"shared.logs.count": "{shown}/{total} merkintää",

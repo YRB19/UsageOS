@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['yo'] ??= {}, {
 	"shared.logs.all_sources": "Gbogbo orísun",
 	"shared.logs.copy": "Da gbogbo rẹ̀ kọ",
 	"shared.logs.copied": "A ti dà á kọ!",
+	"shared.logs.copy_debug_info": "Ṣe àdàkọ ìwífún àtúnṣe àṣìṣe",
 	"shared.logs.clear": "Pa á rẹ́",
 	"shared.logs.empty": "Kò sí àkọsílẹ̀ kankan síbẹ̀.",
 	"shared.logs.count": "{shown} nínú {total} àkọsílẹ̀",

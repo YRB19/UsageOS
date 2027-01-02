@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['be'] ??= {}, {
 	"shared.logs.all_sources": "Усе крыніцы",
 	"shared.logs.copy": "Скапіраваць усё",
 	"shared.logs.copied": "Скапіравана!",
+	"shared.logs.copy_debug_info": "Скапіяваць адладачную інфармацыю",
 	"shared.logs.clear": "Ачысціць",
 	"shared.logs.empty": "Запісаў пакуль няма.",
 	"shared.logs.count": "Запісаў: {shown} з {total}",

@@ -43,14 +43,16 @@ function sendBackgroundMessage(message) {
 
 // Encode bytes as base64 (chunked to avoid stack overflow on large file downloads). Used to ship
 // proxyFetch response bodies back to the background, which rebuilds a Response from them.
-function bytesToBase64(buffer) {
-	const bytes = new Uint8Array(buffer);
-	let binary = '';
-	const chunk = 0x8000;
-	for (let i = 0; i < bytes.length; i += chunk) {
-		binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-	}
-	return btoa(binary);
+// Through FileReader, which hands over a plain string: in Firefox a fetched ArrayBuffer belongs to the
+// page, and so does a Uint8Array over it, whose subarray() then throws "Permission denied to access
+// property "constructor"".
+function blobToBase64(blob) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result.split(',')[1] ?? '');
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(blob);
+	});
 }
 
 // A token count in the UI language's compact form (1M, 500K; "1 Mio." in German), for context
@@ -260,8 +262,20 @@ async function applyLocale() {
 	await browser.storage.local.set({ lastLang: currentLocale() });
 }
 
+// Makes a phone's one-line readout fit: its words go, never its numbers. In `line`, .ut-tight-1 is dropped
+// first, then .ut-tight-2 (tracker-styles.css). How long the words are depends on the language.
+function fitPhoneLine(line) {
+	const key = line && `${line.clientWidth}|${line.textContent}`; // which includes what's dropped
+	if (!line || line.dataset.fitted === key) return;
+	for (const tightness of [0, 1, 2]) {
+		line.dataset.tight = tightness;
+		if (line.scrollWidth <= line.clientWidth) break;
+	}
+	line.dataset.fitted = key;
+}
+
 function getResetTimeHTML(timeInfo) {
-	const prefix = localize('reset.prefix');
+	const prefix = `<span class="ut-tight-1">${localize('reset.prefix')}</span>`;
 
 	if (!timeInfo || !timeInfo.timestamp || timeInfo.expired) {
 		return `${prefix} <span>${localize('reset.not_set')}</span>`;
@@ -369,13 +383,10 @@ browser.runtime.onMessage.addListener(async (message) => {
 	}
 	if (message.type === 'proxyFetch') {
 		// A fetch made as this page and shipped back to the background: Brave's transport (this tab's
-		// container) and every platform's page fetch (see ContainerStrategy.pageFetchFor). Firefox's
-		// content-script fetch carries the extension's origin; content.fetch is the page's own.
+		// container) and every platform's page fetch (see ContainerStrategy.pageFetchFor).
 		try {
-			const pageFetch = globalThis.content?.fetch ? (...args) => globalThis.content.fetch(...args) : fetch;
-			const r = await pageFetch(message.url, { ...(message.options || {}), credentials: 'include' });
-			const buf = await r.arrayBuffer();
-			return { ok: r.ok, status: r.status, statusText: r.statusText, body: bytesToBase64(buf) };
+			const r = await fetch(message.url, { ...(message.options || {}), credentials: 'include' });
+			return { ok: r.ok, status: r.status, statusText: r.statusText, body: await blobToBase64(await r.blob()) };
 		} catch (e) {
 			await Log("error", "proxyFetch failed:", message.url, e);
 			return { ok: false, status: 0, statusText: String(e), body: '' };
@@ -839,6 +850,12 @@ function getTitleAreaAnchor() {
 	return getDesktopTitleAreaAnchor(titleLine, headerRow);
 }
 
+// The context gauge: last in the row of the model picker, after the permission mode.
+function getGaugeAnchor() {
+	const row = document.querySelector(SELECTORS.MODEL_SELECTOR)?.parentElement;
+	return row ? { parent: row, referenceNode: null } : null;
+}
+
 const pageLayouts = {
 	// Desktop client layouts (checked first — desktop has dframe-sidebar, not nav.flex)
 	desktopChat: {
@@ -846,6 +863,7 @@ const pageLayouts = {
 		anchors: {
 			sidebar: getSidebarDesktopAnchor,
 			chatArea: getChatAreaRegularAnchor,
+			gauge: getGaugeAnchor,
 			titleArea() {
 				const chatTitle = firstVisible(SELECTORS.CHAT_MENU);
 				if (!chatTitle) return getHashedHeaderTitleAreaAnchor();
@@ -896,6 +914,7 @@ const pageLayouts = {
 		anchors: {
 			sidebar: getSidebarRegularAnchor,
 			chatArea: getChatAreaRegularAnchor,
+			gauge: getGaugeAnchor,
 			titleArea: getTitleAreaAnchor,
 		},
 	},
@@ -1076,14 +1095,12 @@ async function initExtension() {
 	const cfg = await sendBackgroundMessage({ type: 'getConfig' });
 	await applyLocale();
 	CONFIG = cfg;
-	await Log("Config received...");
 
 	// Incognito conversations never have the standard sidebar structure.
     // Skip the 6-second wait to avoid a spurious warning and wasted polling.
     if (isIncognito()) {
-        await Log('Incognito mode: skipping sidebar anchor wait');
         await requestInitialData();
-        await Log('Initialization complete. Ready to track tokens.');
+        await Log('Page ready');
         return;
     }
 
@@ -1122,7 +1139,7 @@ async function initExtension() {
 
 	await requestInitialData();
 
-	await Log('Initialization complete. Ready to track tokens.');
+	await Log('Page ready');
 }
 
 // Self-initialize

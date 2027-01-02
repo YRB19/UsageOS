@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['te'] ??= {}, {
 	"shared.logs.all_sources": "అన్ని మూలాలు",
 	"shared.logs.copy": "అన్నీ కాపీ చేయి",
 	"shared.logs.copied": "కాపీ అయింది!",
+	"shared.logs.copy_debug_info": "డీబగ్ సమాచారాన్ని కాపీ చేయండి",
 	"shared.logs.clear": "క్లియర్ చేయి",
 	"shared.logs.empty": "ఇంకా లాగ్ ఎంట్రీలు లేవు.",
 	"shared.logs.count": "{total}లో {shown} ఎంట్రీలు",

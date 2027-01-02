@@ -299,7 +299,6 @@ class FirefoxStrategy extends ContainerStrategy {
 			(details) => { if (details.tabId === -1) containerRequestMap.delete(details.requestId); },
 			{ urls: ["*://claude.ai/*"] }
 		);
-		await Log("Firefox container listeners registered");
 	}
 }
 
@@ -329,7 +328,6 @@ async function redirectCookie(setCookieStr, requestUrl, storeId) {
 		}
 	}
 
-	await Log("Redirecting cookie", name, "to store:", storeId);
 	await browser.cookies.set(cookieDetails);
 }
 
@@ -350,7 +348,6 @@ async function initContainerStrategy() {
 	isBrave = await getStorageValue('isBrave', false);
 	strategy = pick();
 	await strategy.init();
-	await Log("Container strategy:", strategy.constructor.name);
 	return strategy;
 }
 

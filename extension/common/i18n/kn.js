@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['kn'] ??= {}, {
 	"shared.logs.all_sources": "ಎಲ್ಲಾ ಮೂಲಗಳು",
 	"shared.logs.copy": "ಎಲ್ಲವನ್ನೂ ನಕಲಿಸಿ",
 	"shared.logs.copied": "ನಕಲಿಸಲಾಗಿದೆ!",
+	"shared.logs.copy_debug_info": "ಡೀಬಗ್ ಮಾಹಿತಿ ನಕಲಿಸಿ",
 	"shared.logs.clear": "ತೆರವುಗೊಳಿಸಿ",
 	"shared.logs.empty": "ಇನ್ನೂ ಯಾವುದೇ ಲಾಗ್ ನಮೂದುಗಳಿಲ್ಲ.",
 	"shared.logs.count": "{total} ರಲ್ಲಿ {shown} ನಮೂದುಗಳು",

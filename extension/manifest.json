@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "UsageOS Tracker",
-	"version": "6.5.6",
+	"version": "6.7.1",
 	"description": "Tracks your claude.ai usage across accounts and syncs it to your self-hosted UsageOS dashboard. Based on Claude Usage Tracker by lugia19 (GPL-3.0).",
 	"author": "UsageOS (fork of lugia19/Claude-Usage-Extension)",
 	"browser_specific_settings": {
@@ -46,6 +46,7 @@
 				"content-components/notification_card.js",
 				"content-components/fork_notes.js",
 				"content-components/usage_ui.js",
+				"content-components/context_panel.js",
 				"content-components/length_ui.js"
 			]
 		},
@@ -74,8 +75,7 @@
 		"notifications"
 	],
 	"host_permissions": [
-		"*://claude.ai/*",
-		"https://api.anthropic.com/*"
+		"*://claude.ai/*"
 	],
 	"web_accessible_resources": [
 		{

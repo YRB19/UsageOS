@@ -100,33 +100,34 @@ const CONFIG = {
 	},
 	// Each model's context window, keyed like MODEL_WEIGHTS (API ID without its date suffix), as
 	// { chat, workspace: [window, compactAt] }. `chat` is a plain chat, from the help article's "Chat
-	// with Claude" table (support.claude.com 8606394, read 2026-10-09; 200K is its default for an
-	// unlisted model): it can't be measured. `workspace` is a workspace-upgraded chat, which runs on a
-	// Claude Code session: its get_context_usage maxTokens and autoCompactThreshold after the picker's
-	// set_model, measured 2026-10-09 (they don't match the article's Cowork column for Sonnet 5.5). The
-	// picker sends plain IDs, never a [1m] variant, so the 4.6 models get 200K there. A reading from the
-	// chat's own session beats this table (ConversationData.getContextWindow). Opus 5.6 and Sonnet 5.6
-	// aren't measured: both columns are the article's (read 2026-12-22), compactAt is assumed like 5.5's.
+	// with Claude" table (support.claude.com 8606394, read 2026-10-09, 5.6 models 2026-12-22; 200K is its
+	// default for an unlisted model): it can't be measured. `workspace` is a workspace-upgraded chat, which
+	// runs on a Claude Code session, measured 2026-12-31 by switching a session's model:
+	// - window: get_context_usage's maxTokens. The chat's own reading beats it (getContextWindow).
+	// - compactAt: the `threshold` of the autocompact_state event the session logs, mostly 80% of
+	//   (window - 20K). NOT get_context_usage's autoCompactThreshold (window - 33K), which is what this
+	//   used to be: a chat compacted at 787K, not 967K. That one is kept only for the models whose event
+	//   says enforced: false (Opus 4.5, Haiku 4.5: 144K there).
 	"CONTEXT_WINDOWS": {
-		"claude-fable-5-2": { chat: 1000000, workspace: [1000000, 967000] },
-		"claude-fable-5-1": { chat: 1000000, workspace: [1000000, 967000] },
-		"claude-fable-5": { chat: 500000, workspace: [1000000, 967000] },
-		"claude-opus-5-6": { chat: 1000000, workspace: [1000000, 967000] },
-		"claude-opus-5-5": { chat: 1000000, workspace: [1000000, 967000] },
-		"claude-opus-5": { chat: 1000000, workspace: [1000000, 967000] },
-		"claude-opus-4-8": { chat: 500000, workspace: [1000000, 967000] },
-		"claude-opus-4-7": { chat: 500000, workspace: [1000000, 967000] },
-		"claude-opus-4-6": { chat: 500000, workspace: [200000, 167000] },
+		"claude-fable-5-2": { chat: 1000000, workspace: [1000000, 784000] },
+		"claude-fable-5-1": { chat: 1000000, workspace: [1000000, 784000] },
+		"claude-fable-5": { chat: 500000, workspace: [1000000, 784000] },
+		"claude-opus-5-6": { chat: 1000000, workspace: [1000000, 784000] },
+		"claude-opus-5-5": { chat: 1000000, workspace: [1000000, 784000] },
+		"claude-opus-5": { chat: 1000000, workspace: [1000000, 784000] },
+		"claude-opus-4-8": { chat: 500000, workspace: [1000000, 784000] },
+		"claude-opus-4-7": { chat: 500000, workspace: [1000000, 784000] },
+		"claude-opus-4-6": { chat: 500000, workspace: [576000, 444800] },
 		"claude-opus-4-5": { chat: 200000, workspace: [200000, 167000] },
 		"claude-3-opus": { chat: 200000, workspace: [200000, 182904] },
-		"claude-sonnet-5-6": { chat: 1000000, workspace: [500000, 467000] },
-		"claude-sonnet-5-5": { chat: 1000000, workspace: [500000, 467000] },
-		"claude-sonnet-5": { chat: 1000000, workspace: [500000, 467000] },
+		"claude-sonnet-5-6": { chat: 1000000, workspace: [500000, 384000] },
+		"claude-sonnet-5-5": { chat: 1000000, workspace: [500000, 384000] },
+		"claude-sonnet-5": { chat: 1000000, workspace: [500000, 384000] },
 		"claude-sonnet-4-6": { chat: 500000, workspace: [200000, 167000] },
 		// Out of the picker, so its workspace figure can't be measured: assumed like Opus 4.5 and Haiku
 		// 4.5, the other pre-4.6 models. Still reached by conversations that used it.
 		"claude-sonnet-4-5": { chat: 200000, workspace: [200000, 167000] },
-		"claude-haiku-5-5": { chat: 1000000, workspace: [500000, 467000] },
+		"claude-haiku-5-5": { chat: 1000000, workspace: [500000, 384000] },
 		"claude-haiku-4-5": { chat: 200000, workspace: [200000, 167000] },
 	},
 	// The fixed system prompt every conversation carries, in Claude's current (Opus 4.7+) tokenizer,
@@ -231,9 +232,15 @@ function fillEstimatedCaps(caps) {
 CONFIG.ESTIMATED_CAPS = fillEstimatedCaps(CONFIG.ESTIMATED_CAPS);
 
 const isElectron = chrome.action === undefined || navigator.userAgent.includes("Electron");
-// Retired keys: the old debug toggles, the Google Drive / GitHub sync-source token cache, and the
-// file token cache that also held metadata estimates (now fileTokensV2).
-browser.storage.local.remove(['force_debug', 'debug_mode_until', 'syncTokens', 'fileTokens']).catch(() => { });
+// Retired keys: the old debug toggles, the Google Drive / GitHub sync-source token cache, and the user's
+// Anthropic API key with the file counts made through it (up to 6.6.1).
+browser.storage.local.remove(['force_debug', 'debug_mode_until', 'syncTokens', 'fileTokens', 'fileTokensV2', 'apiKey']).catch(() => { });
+
+// Once: empty the log written up to 6.6.1, which kept tab responses (bits of chat content among them)
+// and the org's name. The cutoff (see _logAppend) drops what tabs still have batched.
+browser.storage.local.get('oldLogsCleared').then(({ oldLogsCleared }) => oldLogsCleared || browser.storage.local.set({
+	debug_logs: [], debug_logs_cleared_at: new Date().toISOString(), oldLogsCleared: true
+})).catch(() => { });
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -370,23 +377,14 @@ async function getStorageValue(key, defaultValue = null) {
 	return result[key] ?? defaultValue;
 }
 
-async function removeStorageValue(key) {
-	await browser.storage.local.remove(key);
-	return true;
-}
-
-// Background -> Content messaging
+// Background -> Content messaging. Never log the messages or responses: they can carry chat content.
 async function sendTabMessage(tabId, message, maxRetries = 10, delay = 100) {
 	let counter = maxRetries;
-	await Log("Sending message to tab:", tabId, message);
 	while (counter > 0) {
 		try {
-			const response = await browser.tabs.sendMessage(tabId, message);
-			await Log("Got response from tab:", response);
-			return response;
+			return await browser.tabs.sendMessage(tabId, message);
 		} catch (error) {
 			if (error.message?.includes('Receiving end does not exist')) {
-				await Log("warn", `Tab ${tabId} not ready, retrying...`, error);
 				await new Promise(resolve => setTimeout(resolve, delay));
 			} else {
 				// For any other error, throw immediately
@@ -413,7 +411,6 @@ class MessageHandlerRegistry {
 	}
 
 	async handle(message, sender) {
-		await Log("Background received message:", message.type);
 		const handler = this.handlers.get(message.type);
 		if (!handler) {
 			await Log("warn", `No handler for message type: ${message.type}`);
@@ -437,7 +434,6 @@ export {
 	getOrgStorageKey,
 	getStorageValue,
 	setStorageValue,
-	removeStorageValue,
 	sendTabMessage,
 	messageRegistry
 };

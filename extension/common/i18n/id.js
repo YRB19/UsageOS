@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['id'] ??= {}, {
 	"shared.logs.all_sources": "Semua sumber",
 	"shared.logs.copy": "Salin semua",
 	"shared.logs.copied": "Disalin!",
+	"shared.logs.copy_debug_info": "Salin info debug",
 	"shared.logs.clear": "Hapus",
 	"shared.logs.empty": "Belum ada entri log.",
 	"shared.logs.count": "{shown} dari {total} entri",

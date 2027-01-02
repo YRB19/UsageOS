@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['zh-Hans'] ??= {}, {
 	"shared.logs.all_sources": "所有来源",
 	"shared.logs.copy": "全部复制",
 	"shared.logs.copied": "已复制！",
+	"shared.logs.copy_debug_info": "复制调试信息",
 	"shared.logs.clear": "清空",
 	"shared.logs.empty": "暂无日志条目。",
 	"shared.logs.count": "{shown} / {total} 条",

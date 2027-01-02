@@ -30,6 +30,7 @@ class LengthUI {
 		// Element references
 		this.elements = {
 			titleArea: null,
+			gauge: null,
 			statLine: null,
 			tooltips: null,
 		};
@@ -66,7 +67,6 @@ class LengthUI {
 	}
 
 	async init() {
-		await Log('LengthUI: Initializing...');
 
 		while (!CONFIG) {
 			await sleep(100);
@@ -85,11 +85,11 @@ class LengthUI {
 		}
 
 		this.elements.titleArea = this.createTitleAreaElements();
+		this.elements.gauge = this.createGauge();
 		this.elements.statLine = this.createStatLineElements();
 		this.elements.tooltips = this.createTooltips();
 
 		this.uiReady = true;
-		await Log('LengthUI: Ready');
 
 		// Process pending updates (only most recent matters)
 		if (this.pendingUpdates.usage) {
@@ -120,7 +120,7 @@ class LengthUI {
 
 		const length = document.createElement('span');
 		const max = document.createElement('span');
-		const compactions = document.createElement('span');
+		const compacted = document.createElement('span');
 		const cost = document.createElement('span');
 		const cached = document.createElement('span');
 
@@ -147,7 +147,25 @@ class LengthUI {
 			pointerEvents: 'none',
 		});
 
-		return { container, length, compactions, max, cost, cached, claim };
+		return { container, length, compacted, max, cost, cached, claim };
+	}
+
+	// The context gauge under the message box, like Claude Code's: it opens the context panel.
+	createGauge() {
+		const button = document.createElement('button');
+		button.type = 'button'; // it sits in the composer's form
+		button.className = 'ut-gauge ut-select-none';
+		const track = document.createElement('span');
+		track.className = 'ut-gauge-track';
+		const fill = document.createElement('span');
+		fill.className = 'ut-gauge-fill';
+		track.appendChild(fill);
+		button.appendChild(track);
+		button.addEventListener('click', () => {
+			const { conversationData, currentModelVersion } = this.state;
+			if (hasContextPanel(conversationData)) showContextPanel(conversationData, conversationData.getContextWindow(currentModelVersion));
+		});
+		return { button, fill };
 	}
 
 	createStatLineElements() {
@@ -160,14 +178,15 @@ class LengthUI {
 	}
 
 	createTooltips() {
-		const { titleArea, statLine } = this.elements;
-		for (const el of [titleArea.length, titleArea.compactions, titleArea.max, titleArea.cost, titleArea.cached, statLine.estimate]) el.style.cursor = 'help';
+		const { titleArea, gauge, statLine } = this.elements;
+		for (const el of [titleArea.length, titleArea.compacted, titleArea.max, titleArea.cost, titleArea.cached, statLine.estimate]) el.style.cursor = 'help';
 		return {
 			length: createClaudeTooltip(titleArea.length, localize('length.tooltip_length')),
-			compactions: createClaudeTooltip(titleArea.compactions, localize('length.tooltip_compactions')),
+			compacted: createClaudeTooltip(titleArea.compacted, localize('length.tooltip_compacted')),
 			max: createClaudeTooltip(titleArea.max, ''), // its text depends on the chat: see renderCostAndLength
 			cost: createClaudeTooltip(titleArea.cost, localize('length.tooltip_cost')),
 			cached: createClaudeTooltip(titleArea.cached, localize('length.tooltip_cached')),
+			gauge: createClaudeTooltip(gauge.button, ''), // see renderGauge
 			estimate: createClaudeTooltip(statLine.estimate, ''), // its text depends on what's shown: see renderEstimate
 		};
 	}
@@ -227,6 +246,18 @@ class LengthUI {
 		return false;
 	}
 
+	mountGauge() {
+		const { button } = this.elements.gauge;
+		const { conversationData, currentModelVersion } = this.state;
+		const shown = hasContextPanel(conversationData) && conversationData.getContextWindow(currentModelVersion);
+		const anchor = shown ? LayoutManager.getAnchor('gauge') : null;
+		if (!anchor) {
+			button.remove();
+			return false;
+		}
+		return mountToAnchor(button, anchor);
+	}
+
 	mountStatLine() {
 		const statRightContainer = document.getElementById('ut-stat-right');
 		if (!statRightContainer) return false;
@@ -251,12 +282,6 @@ class LengthUI {
 		this.state.currentModel = await getCurrentModel(200);
 		this.state.currentModelVersion = await getCurrentModelVersion(200);
 		this.state.currentEffortLabel = await getCurrentEffortLabel(200);
-		await Log('LengthUI: renderAll - detected:', this.state.currentModelVersion,
-			'| stored on conversation:', this.state.conversationData?.modelVersion,
-			'| effort now:', this.state.currentEffortLabel,
-			'| effort when cached:', this.state.conversationData?.effortLabel,
-			'| isCurrentlyCached:', this.state.conversationData?.isCurrentlyCached(
-				this.state.currentModelVersion, this.state.currentEffortLabel));
 		this.renderCostAndLength();
 		this.renderEstimate();
 	}
@@ -275,11 +300,11 @@ class LengthUI {
 	renderCostAndLength() {
 		const { conversationData, currentModelVersion, currentEffortLabel } = this.state;
 		const currentModel = this.effectiveModel();
-		const { length, compactions, max, cost, cached } = this.elements.titleArea;
+		const { length, compacted, max, cost, cached } = this.elements.titleArea;
 
 		if (!conversationData) {
 			length.innerHTML = `${localize('length.label')}: <span>${localize('common.na')}</span> ${localize('common.unit_tokens')}`;
-			compactions.innerHTML = '';
+			compacted.innerHTML = '';
 			max.innerHTML = '';
 			cost.innerHTML = '';
 			cached.innerHTML = '';
@@ -290,13 +315,10 @@ class LengthUI {
 		// Length: red when near the context window the next message gets (isLong).
 		const lengthColor = conversationData.isLong(currentModelVersion) ? RED_WARNING : BLUE_HIGHLIGHT;
 		const lengthLabel = conversationData.lengthIsEstimate ? localize('length.label_estimate') : localize('length.label');
-		length.innerHTML = `${lengthLabel}: <span style="color: ${lengthColor}">${fmtNum(conversationData.length)}</span> ${localize('common.unit_tokens')}`;
-
-		// Compactions on the current branch, shown only when there are any: the length restarted at the
-		// latest one's summary.
-		compactions.innerHTML = conversationData.compactions > 0
-			? `${localize('length.compactions')}: <span style="color: ${BLUE_HIGHLIGHT}">${conversationData.compactions}</span>`
-			: '';
+		// On a phone the line has no room for the unit beside the compaction arrow.
+		const unit = conversationData.compacted && isMobileLayout() ? '' : ` ${localize('common.unit_tokens')}`;
+		length.innerHTML = `<span class="ut-tight-1">${lengthLabel}: </span><span style="color: ${lengthColor}">${fmtNum(conversationData.length)}</span>${unit}`;
+		this.renderCompactedLabel();
 
 		// Update length tooltip based on estimate status
 		let baseTooltip = localize('length.tooltip_length');
@@ -304,14 +326,14 @@ class LengthUI {
 			const tokens = fmtNum(Math.round(conversationData.systemPromptTokens / 1000) * 1000);
 			baseTooltip += '\n' + localize('length.tooltip_system_prompt', { tokens });
 		}
-		this.elements.tooltips.length.updateText(conversationData.lengthIsEstimate
-			? baseTooltip + '\n\n' + localize('length.tooltip_length_note')
-			: baseTooltip);
+		if (conversationData.lengthIsEstimate) baseTooltip += '\n\n' + localize('length.tooltip_length_note');
+		this.elements.tooltips.length.updateText(baseTooltip);
 
 		// Max: that context window, for the picker's model (desktop only, see renderTitleContainer). It
 		// depends on whether the chat runs in a workspace, and only there is the compaction point known.
 		const contextWindow = conversationData.getContextWindow(currentModelVersion);
 		if (contextWindow) {
+			this.renderGauge(conversationData.length, contextWindow);
 			const tokens = fmtCompactNum(contextWindow.window);
 			max.innerHTML = `${localize('length.max')}: <span style="color: ${BLUE_HIGHLIGHT}">${tokens}</span>`;
 			let maxTooltip = localize(conversationData.workspaceUpgraded ? 'length.tooltip_max_workspace' : 'length.tooltip_max_chat', { tokens });
@@ -348,7 +370,7 @@ class LengthUI {
 		if (conversationData.isCurrentlyCached(currentModelVersion, currentEffortLabel)) {
 			this.state.cachedUntilTimestamp = conversationData.conversationIsCachedUntil;
 			const timeInfo = conversationData.getTimeUntilCacheExpires();
-			cached.innerHTML = `${localize('length.cached_prefix')} <span class="ut-cached-time" style="color: ${SUCCESS_GREEN}">${localize('time.m', { m: timeInfo.minutes })}</span>`;
+			cached.innerHTML = `<span class="ut-tight-2">${localize('length.cached_prefix')} </span><span class="ut-cached-time" style="color: ${SUCCESS_GREEN}">${localize('time.m', { m: timeInfo.minutes })}</span>`;
 		} else {
 			this.state.cachedUntilTimestamp = null;
 			cached.innerHTML = '';
@@ -369,16 +391,37 @@ class LengthUI {
 		return Math.round(interpolatedFutureCost * weight) / 1_000_000;
 	}
 
+	// Shown only on a compacted chat: the length restarted at the summary. A phone has room for just an
+	// arrow after the length.
+	renderCompactedLabel() {
+		const { compacted } = this.elements.titleArea;
+		const label = isMobileLayout() ? '⟲' : localize('length.compacted');
+		compacted.textContent = this.state.conversationData?.compacted ? label : '';
+		compacted.style.color = RED_WARNING;
+	}
+
+	// How full the context is. The color is about the compaction (or the window's end, where that point
+	// isn't known).
+	renderGauge(tokens, { window, compactAt }) {
+		const { button, fill } = this.elements.gauge;
+		const used = tokens / (compactAt ?? window);
+		fill.style.backgroundColor = used >= 0.95 ? RED_WARNING : used >= 0.8 ? AMBER_WARNING : BLUE_HIGHLIGHT;
+		fill.style.width = `${Math.min(tokens / window, 1) * 100}%`;
+		const figure = `${fmtNum(tokens)} ${localize('context.of_window', { window: fmtCompactNum(window), share: contextPercent(tokens / window) })}`;
+		button.ariaLabel = `${localize('context.title')}: ${figure}`;
+		this.elements.tooltips.gauge.updateText(`${localize('context.title')}: ${figure}\n\n${localize('context.tooltip_gauge')}`);
+	}
+
 	renderTitleContainer() {
-		const { length, compactions, max, cost, cached, container } = this.elements.titleArea;
+		const { length, compacted, max, cost, cached, container } = this.elements.titleArea;
 		container.innerHTML = '';
 
 		let elements;
 		if (isMobileLayout()) {
-			// No room for compactions, max or cost on a phone: the line already fills it.
-			elements = [length, cached].filter(el => el.innerHTML);
+			// No room for max or cost on a phone: the line already fills it.
+			elements = [length, compacted, cached].filter(el => el.innerHTML);
 		} else {
-			elements = [length, compactions, max, cost, cached].filter(el => el.innerHTML);
+			elements = [length, compacted, max, cost, cached].filter(el => el.innerHTML);
 		}
 
 		const separator = ' | ';
@@ -387,7 +430,8 @@ class LengthUI {
 			container.appendChild(element);
 			if (index < elements.length - 1) {
 				const sep = document.createElement('span');
-				sep.innerHTML = separator;
+				// The phone's arrow belongs to the length before it.
+				sep.innerHTML = isMobileLayout() && elements[index + 1] === compacted ? ' ' : separator;
 				container.appendChild(sep);
 			}
 		});
@@ -508,7 +552,6 @@ class LengthUI {
 
 	handleUsageUpdate(usageDataJSON) {
 		if (!this.uiReady) {
-			Log('LengthUI: Not ready, queueing usage update');
 			this.pendingUpdates.usage = usageDataJSON;
 			return;
 		}
@@ -534,7 +577,6 @@ class LengthUI {
 
 	handleConversationUpdate(conversationDataJSON) {
 		if (!this.uiReady) {
-			Log('LengthUI: Not ready, queueing conversation update');
 			this.pendingUpdates.conversation = conversationDataJSON;
 			return;
 		}
@@ -543,7 +585,6 @@ class LengthUI {
 		const currentConvoId = getCurrentConversationId();
 		if (conversationDataJSON.conversationId && currentConvoId &&
 			conversationDataJSON.conversationId !== currentConvoId) {
-			Log('LengthUI: Ignoring stale conversation update for', conversationDataJSON.conversationId);
 			return;
 		}
 
@@ -607,19 +648,25 @@ class LengthUI {
 				const mobileLayout = isMobileLayout();
 				if (mobileLayout !== this.state.mobileLayout) {
 					this.state.mobileLayout = mobileLayout;
-					this.renderTitleContainer();
+					this.renderCostAndLength(); // rebuilds the line too
 				}
 				this.tickOutlook();
 				const cacheExpired = this.renderCachedTime();
 				if (cacheExpired && this.state.conversationData?.conversationId) {
-					// Request fresh data since futureCost needs recalculating without cache
+					// futureCost has to be shown without the cache from now on
 					sendBackgroundMessage({
 						type: 'requestData',
-						conversationId: this.state.conversationData.conversationId
+						conversationId: this.state.conversationData.conversationId,
+						cacheExpired: true
 					});
 				}
 				this.mountTitleArea();
+				this.mountGauge();
 				this.mountStatLine();
+				if (mobileLayout) {
+					fitPhoneLine(this.elements.titleArea.container);
+					fitPhoneLine(document.getElementById('ut-chat-stat-line'));
+				}
 			}
 
 			requestAnimationFrame(update);
@@ -631,9 +678,9 @@ class LengthUI {
 		const newConversation = getCurrentConversationId();
 		const isHomePage = newConversation === null;
 
-		if (this.state.conversationData?.conversationId != newConversation && !isHomePage
-			&& this.state.requestedConversationId !== newConversation) {
-			await Log('LengthUI: Conversation changed, requesting data');
+		// Asked once per page load and conversation, even if figures for it have already arrived: they can be
+		// the answer to the previous page's request, cut short by the reload (an estimate, then).
+		if (!isHomePage && this.state.requestedConversationId !== newConversation) {
 			// Guard against re-sending every animation frame while the reply is in flight (a slow
 			// transport — e.g. the Brave content-script proxy — would otherwise cause a request storm).
 			this.state.requestedConversationId = newConversation;
@@ -641,10 +688,12 @@ class LengthUI {
 				type: 'requestData',
 				conversationId: newConversation
 			});
-			this.state.conversationData = null;
-			// Clear old data to avoid showing wrong info
-			this.renderCostAndLength();
-			this.renderEstimate();
+			if (this.state.conversationData?.conversationId !== newConversation) {
+				// Clear old data to avoid showing wrong info
+				this.state.conversationData = null;
+				this.renderCostAndLength();
+				this.renderEstimate();
+			}
 		}
 
 		// Forget the in-flight guard on the home page, or coming back to the same conversation never
@@ -682,7 +731,6 @@ class LengthUI {
 		if (newModel !== this.state.currentModel ||
 			newModelVersion !== this.state.currentModelVersion ||
 			newEffortLabel !== this.state.currentEffortLabel) {
-			await Log('LengthUI: Model/effort changed, recalculating displays');
 			this.state.currentModel = newModel;
 			this.state.currentModelVersion = newModelVersion;
 			this.state.currentEffortLabel = newEffortLabel;

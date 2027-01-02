@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['wo'] ??= {}, {
 	"shared.logs.all_sources": "Cosaan yépp",
 	"shared.logs.copy": "Duppi lépp",
 	"shared.logs.copied": "Duppi nañu ko!",
+	"shared.logs.copy_debug_info": "Duppi xibaari debug",
 	"shared.logs.clear": "Fomp",
 	"shared.logs.empty": "Amagul benn bind.",
 	"shared.logs.count": "{shown} ci {total} bind",

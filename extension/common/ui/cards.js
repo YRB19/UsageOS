@@ -291,14 +291,17 @@ async function readPatchNotes() {
  * @param {string} opts.releasesUrl - Full release notes
  * @param {{chrome: string, firefox: string}} opts.storeUrls - Store pages for the rate reminder
  * @param {{get: (name: string) => Promise<any>, set: (name: string, value: any) => Promise<void>}} opts.storage
- *   Persists 'previousVersion', 'rateReminderTime' and 'rateReminderShown' wherever the extension likes.
+ *   Persists 'previousVersion', 'rateReminderTime' and 'rateReminderShown' (and 'lastKofiShown', with
+ *   kofiCooldownDays) wherever the extension likes.
  * @param {number} [opts.rateDelayDays=8]
+ * @param {number} [opts.kofiCooldownDays=0] - Leave the donation button off a version card when an
+ *   earlier one showed it less than this many days ago. 0: always show it, and store nothing.
  * @param {number} [opts.stackOrder=0] - Where these cards go among other cards on the page, lower
  *   first (see restackCards)
  * @param {(card: FloatingCard, kind: 'version'|'rate') => void} [opts.decorate] - Add extra content
  *   to a card before it is finished and shown
  */
-async function initNotificationCards({ name, releasesUrl, storeUrls, storage, rateDelayDays = 8, stackOrder = 0, decorate = null }) {
+async function initNotificationCards({ name, releasesUrl, storeUrls, storage, rateDelayDays = 8, kofiCooldownDays = 0, stackOrder = 0, decorate = null }) {
 	// Let the page (and any other extension's UI) settle first.
 	await new Promise(resolve => setTimeout(resolve, 1000));
 
@@ -315,7 +318,11 @@ async function initNotificationCards({ name, releasesUrl, storeUrls, storage, ra
 			const highlights = await readPatchNotes();
 			if (highlights.length) card.addList(localize('shared.notif.whats_new'), highlights);
 			card.addLink(localize('shared.notif.view_release_notes'), releasesUrl);
-			card.addKofiButton();
+			const lastKofiShown = kofiCooldownDays ? await storage.get('lastKofiShown') : null;
+			if (!lastKofiShown || Date.now() - lastKofiShown >= kofiCooldownDays * 24 * 60 * 60 * 1000) {
+				card.addKofiButton();
+				if (kofiCooldownDays) await storage.set('lastKofiShown', Date.now());
+			}
 			decorate?.(card, 'version');
 			card.finish().show();
 		}

@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['fil'] ??= {}, {
 	"shared.logs.all_sources": "Lahat ng source",
 	"shared.logs.copy": "Kopyahin lahat",
 	"shared.logs.copied": "Nakopya!",
+	"shared.logs.copy_debug_info": "Kopyahin ang debug info",
 	"shared.logs.clear": "I-clear",
 	"shared.logs.empty": "Wala pang log entry.",
 	"shared.logs.count": "{shown} sa {total} entry",

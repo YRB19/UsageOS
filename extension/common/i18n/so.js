@@ -23,6 +23,7 @@ Object.assign((globalThis.CLAUDE_EXT_I18N ??= {})['so'] ??= {}, {
 	"shared.logs.all_sources": "Ilaha oo dhan",
 	"shared.logs.copy": "Koobiyee dhammaan",
 	"shared.logs.copied": "Waa la koobiyeeyay!",
+	"shared.logs.copy_debug_info": "Koobi xogta cilad-saarista",
 	"shared.logs.clear": "Tirtir",
 	"shared.logs.empty": "Weli ma jiraan diiwaan.",
 	"shared.logs.count": "{shown} ka mid ah {total} diiwaan",
